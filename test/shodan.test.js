@@ -159,3 +159,14 @@ test('lookupAll without a key never sends one', async () => {
   await shodan.lookupAll(['3.80.0.1'], { fetch: async (url) => { urls.push(url); return reply(null, 404); }, apiKey: '  ' });
   assert.deepEqual(urls, ['https://internetdb.shodan.io/3.80.0.1']);
 });
+
+test('inShodan keeps only addresses Shodan has a record of', () => {
+  const row = (r, reason = '') => shodan.fields(r, reason);
+  assert.equal(shodan.inShodan(row(shodan.parseReply(200, { ports: [22] }))), true);
+  assert.equal(shodan.inShodan(row(shodan.parseReply(200, { ports: [] }))), true);
+  assert.equal(shodan.inShodan(row(shodan.parseReply(404, null))), false);
+  assert.equal(shodan.inShodan(row(shodan.parseReply(500, null))), false);
+  assert.equal(shodan.inShodan(row(null, 'Not looked up: stopped')), false);
+  assert.equal(shodan.inShodan(row(null, '')), false); // no AWS match
+  assert.equal(shodan.inShodan({ input: '3.80.0.1' }), false); // Shodan never ran
+});

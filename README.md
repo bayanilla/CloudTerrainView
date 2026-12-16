@@ -68,7 +68,7 @@ Tick **Look up open ports and known CVEs on Shodan** before pressing **Check**.
 | Shodan org | With a key only: the organisation Shodan lists for the address |
 | Shodan last seen | With a key only: the date Shodan last updated the host |
 
-The totals add chips for addresses with open ports (always shown) and with known CVEs. InternetDB is refreshed weekly, so it can lag behind what's live.
+The totals add chips for addresses with open ports (always shown) and with known CVEs. Once Shodan has run, **Only show addresses Shodan has a record of** narrows the table and the CSV export to addresses Shodan returned data for (with or without open ports), dropping ones that are not in Shodan, failed, weren't looked up or aren't in AWS. The chips still count everything. InternetDB is refreshed weekly, so it can lag behind what's live.
 
 ## Passive by construction
 
