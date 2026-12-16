@@ -2,7 +2,7 @@
 
 Paste in your IP space and see which of it sits inside AWS US East, US West or GovCloud, with the region, border group and AWS service for each hit. Export the results to CSV.
 
-It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) and does the matching in your browser. Nothing is sent to your hosts, your AWS accounts, or anywhere else.
+It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) and does the matching in your browser. Nothing is sent to your hosts or your AWS accounts. Your addresses stay in the browser unless you turn on reverse DNS (below), which sends the AWS matches to the public DNS resolver you pick.
 
 ## Using it
 
@@ -25,9 +25,28 @@ IPv6 entries are only checked against AWS's IPv6 prefixes, IPv4 only against IPv
 
 "AWS services" leaves out the catch-all `AMAZON` tag unless it's the only one, so prefixes tagged `EC2` stand out.
 
+## Reverse DNS (optional, off by default)
+
+The point is to find AWS resources somebody stood up without a proper domain. Those only answer to AWS's default EC2 name, like `ec2-3-80-12-4.compute-1.amazonaws.com` or `ec2-15-200-1-10.us-gov-west-1.compute.amazonaws.com`.
+
+Tick **Look up PTR hostnames** before pressing **Check** and pick a resolver (Cloudflare or Google Public DNS). The page asks that resolver for each address's PTR record over DNS-over-HTTPS.
+
+- **Who sees what:** the resolver sees every address that's looked up. Your hosts are never contacted (no ping, no port, no HTTP).
+- **What gets looked up:** only addresses inside a matched AWS prefix. "No match" rows never are.
+- **Limits:** blocks bigger than a /24 aren't expanded, and a check stops adding blocks at 1,024 lookups. Each skipped row says why, and the status line counts them. Six lookups run at a time with a 5 second timeout, and **Stop lookups** ends a run early.
+- **Results:** one row per looked-up IP under its entry, with **IP**, **PTR hostname** and **Hostname type** columns, which also go into the CSV:
+
+| Hostname type | Meaning |
+|---|---|
+| Generic EC2 hostname | AWS's default `ec2-…compute…amazonaws.com` name. This is the headline finding, highlighted in the table and counted in its own chip |
+| AWS service hostname | Another AWS-owned name (CloudFront, S3, other `amazonaws.com`) |
+| Custom hostname | A name someone set, usually the client's own domain |
+| No PTR | The resolver says there's no PTR record |
+| Lookup failed | Timeout, resolver error or network error. The status line gives the reasons |
+| Not looked up: … | Skipped (block larger than /24, over the lookup limit, or stopped) |
+
 ## Not done yet
 
-- Reverse DNS, to spot assets that only answer to a generic EC2 hostname
 - Shodan lookup
 
 ## Development
@@ -38,6 +57,8 @@ No build step. The logic is plain JavaScript in `src/`, one module per job:
 - `input.js`: the forgiving paste parser
 - `aws.js`: loading and matching AWS ranges
 - `csv.js`: CSV export (formula-safe for Excel)
+- `rdns.js`: reverse names, PTR hostname classification, DoH reply parsing and the rate-limited lookup runner (the fetch function is passed in, so tests need no network)
+- `rdns-plan.js`: which matched addresses to look up (caps, /24 limit) and flattening the answers back into rows
 - `app.js`: page wiring only
 
 Run the tests with Node 18 or later:

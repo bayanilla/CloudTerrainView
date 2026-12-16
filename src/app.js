@@ -1,10 +1,10 @@
-// Page wiring: loads AWS ranges, reads the paste box, shows results and
-// exports CSV. All the logic lives in the other modules; this file only
+// Page wiring: loads AWS ranges, reads the paste box, runs the opt-in
+// reverse DNS, shows results and exports CSV. All the logic lives in the other modules; this file only
 // moves data between them and the DOM.
 (function (CTV) {
   'use strict';
 
-  const { input, aws, csv } = CTV;
+  const { input, aws, csv, rdns, rdnsPlan } = CTV;
   const $ = (id) => document.getElementById(id);
 
   const COLUMNS = [
@@ -17,8 +17,15 @@
     { key: 'borderGroup', label: 'Border group' },
     { key: 'services', label: 'AWS services' },
   ];
+  const RDNS_COLUMNS = [
+    { key: 'ip', label: 'IP', mono: true },
+    { key: 'ptr', label: 'PTR hostname', mono: true },
+    { key: 'hostType', label: 'Hostname type' },
+  ];
 
-  const state = { data: null, rows: [] };
+  // rdns: finished reverse DNS run { planned, results, resolver, stopped }, or null.
+  // lookup: AbortController of the run in progress, or null.
+  const state = { data: null, rows: [], rdns: null, lookup: null };
 
   // ---- AWS data -------------------------------------------------------
 
@@ -82,6 +89,15 @@
     }
   }
 
+  function renderResolverOptions() {
+    $('rdns-resolver').replaceChildren(...rdns.RESOLVERS.map((r) => {
+      const option = document.createElement('option');
+      option.value = r.id;
+      option.textContent = r.label;
+      return option;
+    }));
+  }
+
   function selectedGroups() {
     return [...$('region-options').querySelectorAll('input:checked')].map((el) => el.value);
   }
@@ -89,6 +105,9 @@
   // ---- Run ------------------------------------------------------------
 
   function run() {
+    stopReverseDns();
+    state.rdns = null;
+    $('rdns-progress').hidden = true;
     const parsed = input.parse($('ip-input').value);
     renderParseSummary(parsed);
     if (!parsed.entries.length) {
@@ -97,6 +116,60 @@
     }
     state.rows = aws.match(parsed.entries, state.data, selectedGroups());
     renderResults();
+    if ($('rdns-enable').checked) runReverseDns();
+  }
+
+  // ---- Reverse DNS (opt-in) -------------------------------------------
+
+  async function runReverseDns() {
+    const planned = rdnsPlan.plan(state.rows);
+    const resolver = $('rdns-resolver').value;
+    const controller = new AbortController();
+    state.lookup = controller;
+    showRdnsStatus(`Reverse DNS: 0 / ${planned.ips.length.toLocaleString()}`, true);
+    const results = await rdns.lookupAll(planned.ips, {
+      resolver,
+      fetch: window.fetch.bind(window),
+      signal: controller.signal,
+      onProgress: (done, total) => showRdnsStatus(`Reverse DNS: ${done.toLocaleString()} / ${total.toLocaleString()}`, true),
+    });
+    if (state.lookup !== controller) return; // a newer check replaced this one
+    state.lookup = null;
+    state.rdns = { planned, results, resolver, stopped: controller.signal.aborted };
+    showRdnsStatus(rdnsSummary(state.rdns), false);
+    renderResults();
+  }
+
+  function stopReverseDns() {
+    if (state.lookup) state.lookup.abort();
+  }
+
+  function showRdnsStatus(text, running) {
+    $('rdns-status').textContent = text;
+    $('rdns-stop').hidden = !running;
+    $('rdns-progress').hidden = false;
+  }
+
+  function rdnsSummary({ planned, results, resolver, stopped }) {
+    const name = rdns.RESOLVERS.find((r) => r.id === resolver).label;
+    const parts = [`Reverse DNS via ${name}: ${results.size.toLocaleString()} of ${plural(planned.ips.length, 'address', 'addresses')} looked up` +
+      (stopped ? ', stopped early.' : '.')];
+    const { tooLarge, overCap } = planned.skipped;
+    if (tooLarge) parts.push(`${plural(tooLarge, 'block', 'blocks')} larger than /24 not expanded.`);
+    if (overCap) parts.push(`${plural(overCap, 'block', 'blocks')} skipped at the ${rdnsPlan.LIMITS.maxLookups.toLocaleString()} lookup limit.`);
+    const reasons = new Set([...results.values()].filter((r) => r.detail).map((r) => r.detail));
+    if (reasons.size) parts.push(`Failures: ${[...reasons].join(', ')}.`);
+    return parts.join(' ');
+  }
+
+  // What the table and CSV show: plain match rows, or one row per
+  // looked-up IP once reverse DNS has run.
+  function view() {
+    if (!state.rdns) return { rows: state.rows, columns: COLUMNS };
+    return {
+      rows: rdnsPlan.expand(state.rows, state.rdns.planned, state.rdns.results),
+      columns: [...COLUMNS, ...RDNS_COLUMNS],
+    };
   }
 
   function renderParseSummary(parsed) {
@@ -129,16 +202,22 @@
 
   function renderResults() {
     const hideUnmatched = $('hide-unmatched').checked;
-    const rows = hideUnmatched ? state.rows.filter((r) => r.match !== 'No match') : state.rows;
+    const { rows: all, columns } = view();
+    const rows = hideUnmatched ? all.filter((r) => r.match !== 'No match') : all;
 
     const headRow = $('results-head-row');
-    headRow.replaceChildren(...COLUMNS.map((c) => cellEl('th', c.label)));
+    headRow.replaceChildren(...columns.map((c) => cellEl('th', c.label)));
 
     const body = $('results-body');
     body.replaceChildren(...rows.map((row) => {
       const tr = document.createElement('tr');
       if (row.match === 'No match') tr.className = 'unmatched';
-      tr.append(...COLUMNS.map((c) => cellEl('td', c.key === 'addresses' ? row[c.key].toLocaleString() : row[c.key])));
+      if (row.hostType === rdns.TYPES.GENERIC_EC2) tr.className = 'generic';
+      tr.append(...columns.map((c) => {
+        const td = cellEl('td', c.key === 'addresses' ? row[c.key].toLocaleString() : row[c.key]);
+        if (c.mono) td.className = 'mono';
+        return td;
+      }));
       return tr;
     }));
 
@@ -158,20 +237,37 @@
 
     const parts = [`${matched.size} of ${plural(entries.size, 'entry', 'entries')} in AWS`];
     for (const [name, set] of [...byRegion].sort()) parts.push(`${name}: ${set.size}`);
-    $('totals').replaceChildren(...parts.map((text, i) => {
-      const span = document.createElement('span');
-      span.className = i === 0 ? 'total main' : 'total';
-      span.textContent = text;
-      return span;
-    }));
+    const chips = parts.map((text, i) => chipEl(text, i === 0 ? 'total main' : 'total'));
+    if (state.rdns) chips.push(...rdnsChips(rdnsPlan.count(state.rdns.results)));
+    $('totals').replaceChildren(...chips);
+  }
+
+  // The generic EC2 count is always shown (zero is a finding too); the
+  // other hostname types only when present.
+  function rdnsChips(counts) {
+    const { TYPES } = rdns;
+    const chips = [chipEl(`Generic EC2 hostnames: ${(counts[TYPES.GENERIC_EC2] || 0).toLocaleString()}`, 'total generic')];
+    for (const [type, label] of [[TYPES.CUSTOM, 'Custom hostnames'], [TYPES.AWS_SERVICE, 'AWS service hostnames'],
+      [TYPES.NO_PTR, 'No PTR'], [TYPES.FAILED, 'Lookups failed']]) {
+      if (counts[type]) chips.push(chipEl(`${label}: ${counts[type].toLocaleString()}`, 'total'));
+    }
+    return chips;
+  }
+
+  function chipEl(text, className) {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    return span;
   }
 
   // ---- Export ---------------------------------------------------------
 
   function exportCsv() {
     const listDate = state.data.createDate ? formatAwsDate(state.data.createDate) : '';
-    const rows = state.rows.map((r) => ({ ...r, awsListDate: listDate }));
-    const columns = [...COLUMNS, { key: 'awsListDate', label: 'AWS list published' }];
+    const { rows: viewRows, columns: viewColumns } = view();
+    const rows = viewRows.map((r) => ({ ...r, awsListDate: listDate }));
+    const columns = [...viewColumns, { key: 'awsListDate', label: 'AWS list published' }];
     const blob = new Blob(['\ufeff' + csv.toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -230,8 +326,12 @@
 
   initTheme();
   renderRegionOptions();
+  renderResolverOptions();
   $('run').addEventListener('click', run);
+  $('rdns-stop').addEventListener('click', stopReverseDns);
   $('clear').addEventListener('click', () => {
+    stopReverseDns();
+    state.lookup = null;
     $('ip-input').value = '';
     $('parse-summary').hidden = true;
     $('results').hidden = true;

@@ -17,7 +17,8 @@
 
   <main>
     <p class="lede">See which of your IP space sits in AWS US East, US West and GovCloud.
-      Passive only: this page reads AWS's public range list, and your addresses never leave this browser.</p>
+      Passive only: this page reads AWS's public range list and never contacts your hosts.
+      Your addresses stay in this browser unless you turn on reverse DNS, which sends the AWS matches to a public DNS resolver.</p>
 
     <section class="panel" aria-labelledby="aws-heading">
       <h2 id="aws-heading">AWS ranges</h2>
@@ -45,6 +46,15 @@
         <div id="region-options" class="seg"></div>
       </fieldset>
 
+      <fieldset class="rdns-options">
+        <legend>Reverse DNS (optional)</legend>
+        <label><input id="rdns-enable" type="checkbox"> Look up PTR hostnames for addresses that match AWS</label>
+        <label>Resolver <select id="rdns-resolver"></select></label>
+        <p class="hint">Off by default. When on, each matching address is sent to the resolver you pick
+          over DNS-over-HTTPS. Your hosts are never contacted. Up to 1,024 lookups per check;
+          blocks larger than /24 are listed but not expanded.</p>
+      </fieldset>
+
       <div class="actions">
         <button id="run" type="button" disabled>Check</button>
         <button id="clear" type="button" class="secondary">Clear</button>
@@ -58,6 +68,10 @@
         <button id="export" type="button">Export CSV</button>
       </div>
       <div id="totals" class="totals"></div>
+      <div id="rdns-progress" class="rdns-progress" hidden>
+        <span id="rdns-status" role="status"></span>
+        <button id="rdns-stop" type="button" class="secondary">Stop lookups</button>
+      </div>
       <label class="toggle"><input id="hide-unmatched" type="checkbox"> Hide addresses with no AWS match</label>
       <div class="table-wrap">
         <table>
@@ -77,6 +91,8 @@
   <script src="src/input.js"></script>
   <script src="src/aws.js"></script>
   <script src="src/csv.js"></script>
+  <script src="src/rdns.js"></script>
+  <script src="src/rdns-plan.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>
