@@ -86,3 +86,20 @@ test('compare sorts IPv4 first, then by start, wider blocks first', () => {
   const list = ['2600::/16', '3.80.0.0/16', '3.80.0.0/12', '::1'].map(ip.parse).sort(ip.compare);
   assert.deepEqual(list.map((r) => [r.family, ip.count(r)]), [[4, 2 ** 20], [4, 2 ** 16], [6, 1], [6, '2^112']]);
 });
+
+test('format writes canonical text for both families', () => {
+  const one = (t) => ip.parse(t).start;
+  assert.equal(ip.format(4, one('3.80.12.4')), '3.80.12.4');
+  assert.equal(ip.format(6, one('2600:1f18:0:0:0:0:0:1')), '2600:1f18::1');
+  assert.equal(ip.format(6, one('::')), '::');
+  assert.equal(ip.format(6, one('2001:db8:0:1:0:0:0:1')), '2001:db8:0:1::1');
+  assert.equal(ip.format(6, one('2001:db8:1:1:1:1:1:0')), '2001:db8:1:1:1:1:1:0'); // single zero group not compressed
+});
+
+test('overlap and addresses', () => {
+  const o = ip.overlap(ip.parse('3.79.255.254-3.80.0.1'), ip.parse('3.80.0.0/12'));
+  assert.deepEqual(ip.addresses(o, 10), ['3.80.0.0', '3.80.0.1']);
+  assert.equal(ip.overlap(ip.parse('8.8.8.8'), ip.parse('3.80.0.0/12')), null);
+  assert.equal(ip.addresses(ip.parse('10.0.0.0/23'), 256), null);
+  assert.equal(ip.addresses(ip.parse('2600::/126'), 256).length, 4);
+});

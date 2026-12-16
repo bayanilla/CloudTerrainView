@@ -21,14 +21,14 @@ test('plan expands only the part of a block inside the AWS prefix', () => {
   assert.deepEqual(p.ips, ['3.80.0.0', '3.80.0.1', '3.80.0.2', '3.80.0.3', '3.80.0.4', '3.80.0.5']);
 });
 
-test('plan skips blocks larger than /24 and counts them', () => {
+test('plan skips blocks of more than 256 addresses and counts them', () => {
   // 52.94.0.0/16 overlaps 52.94.0.0/22 (too big) and 52.94.4.0/24 (fits)
   const rows = rowsFor('52.94.0.0/16');
   const p = plan(rows);
   assert.equal(p.skipped.tooLarge, 1);
   assert.equal(p.ips.length, 256);
   assert.equal(p.ips[0], '52.94.4.0');
-  assert.match(p.perRow.find((x) => typeof x === 'string'), /larger than \/24/);
+  assert.match(p.perRow.find((x) => typeof x === 'string'), /more than 256 addresses/);
 });
 
 test('plan stops adding blocks at the lookup cap and counts the rest', () => {
@@ -45,14 +45,16 @@ test('plan never looks up the same IP twice', () => {
   assert.equal(plan(rows).ips.length, 7);
 });
 
-test('plan passes single IPv6 addresses through and skips IPv6 blocks', () => {
-  const rows = [
-    { input: '2600:1f18::1', match: 'Inside AWS range', awsPrefix: '2600:1f18::/36' },
-    { input: '2600:1f18::/40', match: 'Inside AWS range', awsPrefix: '2600:1f18::/36' },
-  ];
-  const p = plan(rows);
-  assert.deepEqual(p.ips, ['2600:1f18::1']);
-  assert.equal(p.skipped.tooLarge, 1);
+test('plan expands IPv6 the same way: singles, ranges and small CIDRs', () => {
+  const p = plan(rowsFor('2600:1f18:abcd::1 2600:1f18:abcd::a-2600:1f18:abcd::c 2600:1f18:abcd::/126 2600:1f18:abcd::/64'));
+  assert.deepEqual(p.ips, ['2600:1f18:abcd::1', '2600:1f18:abcd::a', '2600:1f18:abcd::b', '2600:1f18:abcd::c', '2600:1f18:abcd::', '2600:1f18:abcd::2', '2600:1f18:abcd::3']);
+  assert.equal(p.skipped.tooLarge, 1); // the /64
+  assert.match(p.perRow[3], /more than 256 addresses/);
+});
+
+test('plan takes a /120 (256 addresses) but not a /119', () => {
+  assert.equal(plan(rowsFor('2600:1f18:abcd::/120')).ips.length, 256);
+  assert.equal(plan(rowsFor('2600:1f18:abcd::/119')).skipped.tooLarge, 1);
 });
 
 test('expand gives one flat row per IP and labels everything else', () => {
@@ -66,7 +68,7 @@ test('expand gives one flat row per IP and labels everything else', () => {
     ['3.80.12.4-3.80.12.5', '3.80.12.4', 'ec2-3-80-12-4.compute-1.amazonaws.com', 'Generic EC2 hostname'],
     ['3.80.12.4-3.80.12.5', '3.80.12.5', '', 'Not looked up: stopped'],
     ['8.8.8.8', '', '', ''],
-    ['52.94.0.0/22', '', '', 'Not looked up: block larger than /24'],
+    ['52.94.0.0/22', '', '', 'Not looked up: more than 256 addresses'],
   ]);
   assert.equal(out[0].region, 'us-east-1'); // AWS columns carried onto each IP row
 });

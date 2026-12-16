@@ -2,9 +2,10 @@
 // the answers fold back into flat, spreadsheet-friendly rows.
 //
 // Only the part of an entry that sits inside the matched AWS prefix is
-// looked up; "No match" rows never are. Blocks bigger than a /24 are not
-// expanded, and a run stops adding blocks at the lookup limit. Every row
-// that is skipped says why, so nothing goes missing silently.
+// looked up; rows outside AWS never are. Blocks of more than 256 addresses
+// (a /24, or a /120 in IPv6) are not expanded, and a block that would push
+// the run past the lookup limit is skipped while smaller ones after it still
+// fit. Every row that is skipped says why, so nothing goes missing silently.
 //
 // Interface:
 //   plan(rows, limits?)            -> { ips, perRow, skipped: { tooLarge, overCap } }
@@ -13,57 +14,21 @@
 (function (root) {
   'use strict';
 
+  const ip = typeof module !== 'undefined' && module.exports ? require('./ip') : root.CTV.ip;
+
   const LIMITS = { maxLookups: 1024, maxBlockSize: 256 };
 
   const NOT_LOOKED_UP = {
-    tooLarge: () => 'Not looked up: block larger than /24',
+    tooLarge: (limits) => `Not looked up: more than ${limits.maxBlockSize} addresses`,
     overCap: (limits) => `Not looked up: over the ${limits.maxLookups.toLocaleString('en-US')} lookup limit`,
     stopped: () => 'Not looked up: stopped',
   };
 
-  // ---- Address expansion ----------------------------------------------
-  // The only code here that knows address syntax. It reads the row's
-  // `input` and `awsPrefix` strings itself rather than leaning on the
-  // address-math module, so that module can change underneath it.
-
-  // The addresses of a match row that are inside its AWS prefix, as plain
-  // strings, or null when there are more than maxBlockSize of them.
-  // IPv6: only a single address (or /128) is expanded.
+  // The addresses of a match row that are inside its AWS prefix, as text,
+  // or null when there are more than maxBlockSize of them. Works the same
+  // for IPv4 and IPv6.
   function addressesOf(row, maxBlockSize) {
-    if (row.input.includes(':')) {
-      const [ip, bits] = row.input.split('/');
-      return bits === undefined || bits === '128' ? [ip] : null;
-    }
-    const entry = ipv4Block(row.input);
-    const prefix = ipv4Block(row.awsPrefix);
-    if (!entry || !prefix) return null;
-    const start = Math.max(entry.start, prefix.start);
-    const end = Math.min(entry.end, prefix.end);
-    if (end < start || end - start + 1 > maxBlockSize) return null;
-    const list = [];
-    for (let n = start; n <= end; n++) list.push([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'));
-    return list;
-  }
-
-  // "a.b.c.d", "a.b.c.d/n" or "a.b.c.d-e.f.g.h" -> { start, end } as
-  // integers, or null. Input has already been validated upstream.
-  function ipv4Block(text) {
-    const toInt = (ip) => {
-      const o = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
-      return o ? ((+o[1] * 256 + +o[2]) * 256 + +o[3]) * 256 + +o[4] : null;
-    };
-    const [a, b] = String(text || '').split('-');
-    if (b !== undefined) {
-      const start = toInt(a);
-      const end = toInt(b);
-      return start === null || end === null ? null : { start, end };
-    }
-    const [ip, bits = '32'] = a.split('/');
-    const base = toInt(ip);
-    if (base === null) return null;
-    const size = 2 ** (32 - Number(bits));
-    const start = Math.floor(base / size) * size;
-    return { start, end: start + size - 1 };
+    return ip.addresses(row.overlap, maxBlockSize);
   }
 
   // perRow[i] is, for rows[i]: null (no AWS match), an array of its IPs, or
@@ -75,7 +40,7 @@
     const skipped = { tooLarge: 0, overCap: 0 };
 
     for (const row of rows) {
-      if (row.match === 'No match') { perRow.push(null); continue; }
+      if (!row.inAws) { perRow.push(null); continue; }
       const list = addressesOf(row, limits.maxBlockSize);
       if (!list) { perRow.push(NOT_LOOKED_UP.tooLarge(limits)); skipped.tooLarge++; continue; }
       const fresh = list.filter((ip) => !seen.has(ip));

@@ -84,7 +84,9 @@
   // Match parsed client entries against loaded AWS data.
   // groups: array of group ids to include, e.g. ['east', 'west', 'gov'].
   // Returns one row per (client entry, AWS prefix) overlap, plus one
-  // "no match" row for each client entry that hits nothing.
+  // "no match" row for each client entry that hits nothing. Display fields
+  // are strings; `inAws` and `overlap` (the part of the entry inside the
+  // prefix, as a range) are for code, not for display.
   function match(entries, data, groups) {
     const wanted = new Set(groups);
     const byFamily = { 4: [], 6: [] };
@@ -100,6 +102,8 @@
         rows.push({
           input: entry.input,
           addresses: ip.count(entry),
+          inAws: true,
+          overlap: ip.overlap(entry, p),
           match: rel === 'inside' ? 'Inside AWS range' : 'Partly in AWS range',
           awsPrefix: p.prefix,
           region: p.region,
@@ -112,6 +116,8 @@
         rows.push({
           input: entry.input,
           addresses: ip.count(entry),
+          inAws: false,
+          overlap: null,
           match: 'No match',
           awsPrefix: '',
           region: '',

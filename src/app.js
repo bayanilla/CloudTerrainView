@@ -106,6 +106,7 @@
 
   function run() {
     stopReverseDns();
+    state.lookup = null; // let any lookup still finishing know it was replaced
     state.rdns = null;
     $('rdns-progress').hidden = true;
     const parsed = input.parse($('ip-input').value);
@@ -155,7 +156,7 @@
     const parts = [`Reverse DNS via ${name}: ${results.size.toLocaleString()} of ${plural(planned.ips.length, 'address', 'addresses')} looked up` +
       (stopped ? ', stopped early.' : '.')];
     const { tooLarge, overCap } = planned.skipped;
-    if (tooLarge) parts.push(`${plural(tooLarge, 'block', 'blocks')} larger than /24 not expanded.`);
+    if (tooLarge) parts.push(`${plural(tooLarge, 'block', 'blocks')} larger than ${rdnsPlan.LIMITS.maxBlockSize} addresses not expanded.`);
     if (overCap) parts.push(`${plural(overCap, 'block', 'blocks')} skipped at the ${rdnsPlan.LIMITS.maxLookups.toLocaleString()} lookup limit.`);
     const reasons = new Set([...results.values()].filter((r) => r.detail).map((r) => r.detail));
     if (reasons.size) parts.push(`Failures: ${[...reasons].join(', ')}.`);
@@ -203,7 +204,7 @@
   function renderResults() {
     const hideUnmatched = $('hide-unmatched').checked;
     const { rows: all, columns } = view();
-    const rows = hideUnmatched ? all.filter((r) => r.match !== 'No match') : all;
+    const rows = hideUnmatched ? all.filter((r) => r.inAws) : all;
 
     const headRow = $('results-head-row');
     headRow.replaceChildren(...columns.map((c) => cellEl('th', c.label)));
@@ -211,7 +212,7 @@
     const body = $('results-body');
     body.replaceChildren(...rows.map((row) => {
       const tr = document.createElement('tr');
-      if (row.match === 'No match') tr.className = 'unmatched';
+      if (!row.inAws) tr.className = 'unmatched';
       if (row.hostType === rdns.TYPES.GENERIC_EC2) tr.className = 'generic';
       tr.append(...columns.map((c) => {
         const td = cellEl('td', c.key === 'addresses' ? row[c.key].toLocaleString() : row[c.key]);
@@ -227,10 +228,10 @@
 
   function renderTotals() {
     const entries = new Set(state.rows.map((r) => r.input));
-    const matched = new Set(state.rows.filter((r) => r.match !== 'No match').map((r) => r.input));
+    const matched = new Set(state.rows.filter((r) => r.inAws).map((r) => r.input));
     const byRegion = new Map();
     for (const r of state.rows) {
-      if (r.match === 'No match') continue;
+      if (!r.inAws) continue;
       if (!byRegion.has(r.regionName)) byRegion.set(r.regionName, new Set());
       byRegion.get(r.regionName).add(r.input);
     }

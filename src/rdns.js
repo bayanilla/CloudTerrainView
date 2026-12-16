@@ -12,6 +12,8 @@
 (function (root) {
   'use strict';
 
+  const ip = typeof module !== 'undefined' && module.exports ? require('./ip') : root.CTV.ip;
+
   const RESOLVERS = [
     { id: 'cloudflare', label: 'Cloudflare', url: 'https://cloudflare-dns.com/dns-query', headers: { accept: 'application/dns-json' } },
     { id: 'google', label: 'Google Public DNS', url: 'https://dns.google/resolve', headers: {} },
@@ -37,42 +39,14 @@
   const PTR = 12;
 
   // ---- Names ----------------------------------------------------------
-  // Self-contained on purpose: takes plain address strings and does not
-  // depend on the address-math module.
 
-  // "3.80.12.4" -> [3, 80, 12, 4], or null.
-  function ipv4Octets(text) {
-    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
-    const octets = m && m.slice(1).map(Number);
-    return octets && octets.every((o) => o <= 255) ? octets : null;
-  }
-
-  function reverseName(ip) {
-    const text = String(ip || '').trim();
-    const octets = ipv4Octets(text);
-    if (octets) return octets.reverse().join('.') + '.in-addr.arpa';
-    const hex = ipv6Hex(text);
-    return hex ? hex.split('').reverse().join('.') + '.ip6.arpa' : null;
-  }
-
-  // "2600:1f18::1" -> 32 lowercase hex digits, or null.
-  function ipv6Hex(text) {
-    if (!text.includes(':') || !/^[0-9a-f:.]+$/i.test(text)) return null;
-    const halves = text.split('::');
-    if (halves.length > 2) return null;
-    const groups = halves.map((h) => (h ? h.split(':') : []));
-    const last = groups[groups.length - 1];
-    if (last.length && last[last.length - 1].includes('.')) { // ::ffff:1.2.3.4
-      const o = ipv4Octets(last.pop());
-      if (!o) return null;
-      last.push((o[0] * 256 + o[1]).toString(16), (o[2] * 256 + o[3]).toString(16));
-    }
-    const count = groups.reduce((sum, g) => sum + g.length, 0);
-    const fill = halves.length === 2 ? 8 - count : 0;
-    if (halves.length === 2 ? fill < 1 : count !== 8) return null;
-    const all = [...groups[0], ...Array(fill).fill('0'), ...(groups[1] || [])];
-    if (!all.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
-    return all.map((g) => g.padStart(4, '0')).join('').toLowerCase();
+  // "3.80.12.4" -> "4.12.80.3.in-addr.arpa", "2600::1" -> nibbles + ".ip6.arpa",
+  // or null for anything that isn't one address.
+  function reverseName(text) {
+    const r = ip.parse(String(text || '').trim());
+    if (!r || r.start !== r.end) return null;
+    if (r.family === 4) return ip.format(4, r.start).split('.').reverse().join('.') + '.in-addr.arpa';
+    return r.start.toString(16).padStart(32, '0').split('').reverse().join('.') + '.ip6.arpa';
   }
 
   function normaliseHostname(name) {

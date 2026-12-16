@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Passive by construction: the browser refuses any request except AWS's
+       range list and the two DNS-over-HTTPS resolvers, and loads no images,
+       frames or plugins. Keep this list in step with aws.js and rdns.js. -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src https://ip-ranges.amazonaws.com https://cloudflare-dns.com https://dns.google; img-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>CloudTerrainView</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -52,7 +56,7 @@
         <label>Resolver <select id="rdns-resolver"></select></label>
         <p class="hint">Off by default. When on, each matching address is sent to the resolver you pick
           over DNS-over-HTTPS. Your hosts are never contacted. Up to 1,024 lookups per check;
-          blocks larger than /24 are listed but not expanded.</p>
+          blocks of more than 256 addresses (a /24, or a /120 in IPv6) are listed but not expanded.</p>
       </fieldset>
 
       <div class="actions">

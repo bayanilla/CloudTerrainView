@@ -7,7 +7,7 @@ It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.ama
 ## Using it
 
 1. Open `index.html` in a browser (double-click works, no install).
-2. The page pulls AWS's current range list. If your network blocks that, download `ip-ranges.json` from the link on the page and load it with **Load a saved ip-ranges.json**.
+2. The page tries to pull AWS's current range list. AWS may not allow browsers to fetch it directly (CORS), and some networks block it, so expect to use the fallback: download `ip-ranges.json` from the link on the page and load it with **Load a saved ip-ranges.json**. Either way the date of the list is shown and stamped into the export.
 3. Paste your IPs in the box and press **Check** (or Ctrl/Cmd+Enter).
 4. **Export CSV** saves the table, stamped with the date of the AWS list it was checked against.
 
@@ -33,7 +33,7 @@ Tick **Look up PTR hostnames** before pressing **Check** and pick a resolver (Cl
 
 - **Who sees what:** the resolver sees every address that's looked up. Your hosts are never contacted (no ping, no port, no HTTP).
 - **What gets looked up:** only addresses inside a matched AWS prefix. "No match" rows never are.
-- **Limits:** blocks bigger than a /24 aren't expanded, and a check stops adding blocks at 1,024 lookups. Each skipped row says why, and the status line counts them. Six lookups run at a time with a 5 second timeout, and **Stop lookups** ends a run early.
+- **Limits:** blocks of more than 256 addresses (a /24, or a /120 in IPv6) aren't expanded. A check looks up at most 1,024 addresses: a block that would go over is skipped, and smaller ones after it still fit. Each skipped row says why, and the status line counts them. Six lookups run at a time with a 5 second timeout, and **Stop lookups** ends a run early.
 - **Results:** one row per looked-up IP under its entry, with **IP**, **PTR hostname** and **Hostname type** columns, which also go into the CSV:
 
 | Hostname type | Meaning |
@@ -43,7 +43,11 @@ Tick **Look up PTR hostnames** before pressing **Check** and pick a resolver (Cl
 | Custom hostname | A name someone set, usually the client's own domain |
 | No PTR | The resolver says there's no PTR record |
 | Lookup failed | Timeout, resolver error or network error. The status line gives the reasons |
-| Not looked up: … | Skipped (block larger than /24, over the lookup limit, or stopped) |
+| Not looked up: … | Skipped (more than 256 addresses, over the lookup limit, or stopped) |
+
+## Passive by construction
+
+The page carries a Content-Security-Policy that only lets it connect to `ip-ranges.amazonaws.com`, `cloudflare-dns.com` and `dns.google`, and blocks images, frames and plugins. So even a bug can't make it reach the client's hosts: the browser refuses.
 
 ## Not done yet
 
@@ -58,7 +62,7 @@ No build step. The logic is plain JavaScript in `src/`, one module per job:
 - `aws.js`: loading and matching AWS ranges
 - `csv.js`: CSV export (formula-safe for Excel)
 - `rdns.js`: reverse names, PTR hostname classification, DoH reply parsing and the rate-limited lookup runner (the fetch function is passed in, so tests need no network)
-- `rdns-plan.js`: which matched addresses to look up (caps, /24 limit) and flattening the answers back into rows
+- `rdns-plan.js`: which matched addresses to look up (lookup cap, 256-address block limit) and flattening the answers back into rows
 - `app.js`: page wiring only
 
 Run the tests with Node 18 or later:

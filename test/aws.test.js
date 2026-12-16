@@ -67,7 +67,9 @@ test('load reads ipv6_prefixes with the same region filter and service merge', (
 });
 
 test('IPv6 entries match IPv6 prefixes', () => {
-  const [row] = run('2600:1f18:abcd:12::5');
+  const [{ inAws, overlap, ...row }] = run('2600:1f18:abcd:12::5');
+  assert.equal(inAws, true);
+  assert.equal(overlap.start, overlap.end);
   assert.deepEqual(row, {
     input: '2600:1f18:abcd:12::5',
     addresses: 1,
@@ -95,4 +97,13 @@ test('mixed IPv4 and IPv6 paste matches each against its own family', () => {
   const rows = run('3.80.1.5\n2600:1f18:abcd::1\n8.8.8.8\n2001:db8::1');
   assert.deepEqual(rows.map((r) => [r.input, r.region || 'none']),
     [['3.80.1.5', 'us-east-1'], ['2600:1f18:abcd::1', 'us-east-1'], ['8.8.8.8', 'none'], ['2001:db8::1', 'none']]);
+});
+
+test('rows flag AWS hits and carry the overlapping part as a range', () => {
+  const [hit] = run('3.79.255.250-3.80.0.5'); // straddles the start of 3.80.0.0/12
+  assert.equal(hit.inAws, true);
+  assert.equal(hit.overlap.end - hit.overlap.start + 1n, 6n);
+  const [miss] = run('8.8.8.8');
+  assert.equal(miss.inAws, false);
+  assert.equal(miss.overlap, null);
 });

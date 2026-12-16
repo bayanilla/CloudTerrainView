@@ -15,13 +15,16 @@
   const IPV6_CHARS = /^[0-9a-f:.]+(?:\/\d+|-[0-9a-f:.]+)?$/i;
   const ZONE_ID = /%[\w.]+(?=$|[\/-])/g; // fe80::1%eth0
   const DOTTED_DIGITS = /\d+\.\d+\.\d+/;
+  const SHORT_RANGE = /^-(\d{1,3})$/; // the "-50" in 10.0.0.1-50
 
   function normalise(text) {
     return String(text || '')
       .replace(/\[\.\]|\(\.\)|\{\.\}|\[dot\]/gi, '.') // defanged dots
       .replace(/\[:\]|([0-9a-f])\[::\]/gi, (m, hex) => (hex ? hex + '::' : ':')) // defanged colons
-      .replace(/(\d)\s*[-\u2013\u2014]\s*(\d)/g, '$1-$2') // "a - b" ranges, en/em dashes
-      .replace(/([0-9a-f:])\s*[-\u2013\u2014]\s*(?=[0-9a-f]*:)/gi, '$1-'); // same for IPv6
+      // "a - b" ranges with en/em dashes, on one line only: a bulleted list
+      // ("- 1.2.3.4" on the next line) must not join into a range.
+      .replace(/(\d)[ \t]*[-\u2013\u2014][ \t]*(\d)/g, '$1-$2')
+      .replace(/([0-9a-f:])[ \t]*[-\u2013\u2014][ \t]*(?=[0-9a-f]*:)/gi, '$1-'); // same for IPv6
   }
 
   // IPv6-shaped: only hex, colons and dots, with a "::" or nearly all eight
@@ -52,6 +55,14 @@
           continue;
         }
         value = found[0];
+        const rest = token.slice(found.index + value.length);
+        const short = SHORT_RANGE.exec(rest);
+        if (short && !value.includes('-') && !value.includes('/')) {
+          value += '-' + value.replace(/\d+$/, short[1]); // 10.0.0.1-50 -> 10.0.0.1-10.0.0.50
+        } else if (/^[-\/]/.test(rest)) {
+          result.invalid.push(token); // e.g. 10.0.0.0/8888: never cut a token short silently
+          continue;
+        }
       }
 
       const range = ip.parse(value);

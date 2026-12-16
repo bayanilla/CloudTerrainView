@@ -66,3 +66,22 @@ test('empty and nullish input', () => {
   assert.equal(parse('').entries.length, 0);
   assert.equal(parse(null).entries.length, 0);
 });
+
+test('bulleted lists stay separate addresses, not one range', () => {
+  assert.deepEqual(inputs('- 3.80.12.4\n- 52.94.0.1'), ['3.80.12.4', '52.94.0.1']);
+  assert.deepEqual(inputs('3.80.12.4\n-\n52.94.0.1'), ['3.80.12.4', '52.94.0.1']);
+  assert.deepEqual(inputs('- 2600:1f18:abcd::1\n- 2600:1f18:abcd::9'), ['2600:1f18:abcd::1', '2600:1f18:abcd::9']);
+  assert.deepEqual(inputs('* 52.94.0.1\n* 3.80.12.4'), ['52.94.0.1', '3.80.12.4']);
+});
+
+test('short last-octet ranges expand to a full range', () => {
+  const r = parse('10.0.0.1-50 10.0.1.1 - 9');
+  assert.deepEqual(r.entries.map((e) => e.input), ['10.0.0.1-10.0.0.50', '10.0.1.1-10.0.1.9']);
+  assert.deepEqual(parse('10.0.0.50-1').invalid, ['10.0.0.50-1']);
+});
+
+test('tokens with leftovers are reported, never silently cut', () => {
+  const r = parse('10.0.0.0/8888 10.0.0.1-10.0 3.80.0.1');
+  assert.deepEqual(r.entries.map((e) => e.input), ['3.80.0.1']);
+  assert.deepEqual(r.invalid, ['10.0.0.0/8888', '10.0.0.1-10.0']);
+});

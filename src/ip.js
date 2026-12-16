@@ -105,7 +105,38 @@
     return n.toString();
   }
 
-  const api = { parse, relation, compare, count };
+  // BigInt -> "10.1.2.3" or the canonical compressed IPv6 text.
+  function format(family, value) {
+    if (family === 4) return [24n, 16n, 8n, 0n].map((s) => (value >> s) & 255n).join('.');
+    const groups = [];
+    for (let s = 112n; s >= 0n; s -= 16n) groups.push(((value >> s) & 0xffffn).toString(16));
+    // Compress the longest run of two or more zero groups (RFC 5952).
+    let best = [-1, 0];
+    for (let i = 0; i < 8;) {
+      let j = i;
+      while (j < 8 && groups[j] === '0') j++;
+      if (j - i > best[1]) best = [i, j - i];
+      i = j > i ? j : i + 1;
+    }
+    if (best[1] < 2) return groups.join(':');
+    return groups.slice(0, best[0]).join(':') + '::' + groups.slice(best[0] + best[1]).join(':');
+  }
+
+  // The part of range a that lies inside range b, or null.
+  function overlap(a, b) {
+    if (!relation(a, b)) return null;
+    return { family: a.family, start: a.start > b.start ? a.start : b.start, end: a.end < b.end ? a.end : b.end };
+  }
+
+  // Every address in a range as text, or null when there are more than max.
+  function addresses(range, max) {
+    if (range.end - range.start + 1n > BigInt(max)) return null;
+    const list = [];
+    for (let v = range.start; v <= range.end; v++) list.push(format(range.family, v));
+    return list;
+  }
+
+  const api = { parse, relation, overlap, compare, count, format, addresses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.CTV = root.CTV || {}).ip = api;
 })(this);
