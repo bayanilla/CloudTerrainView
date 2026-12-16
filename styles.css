@@ -328,6 +328,8 @@ textarea::placeholder { color: var(--muted); opacity: .7; }
   cursor: pointer;
 }
 .toggle input { margin: 0; accent-color: var(--accent); }
+.toggle[hidden] { display: none; }
+.toggle + .toggle { margin-left: 18px; }
 
 .table-wrap {
   overflow: auto;

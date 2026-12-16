@@ -12,6 +12,7 @@
 //   parseApiReply(status, json) -> Shodan API host reply -> the same shape
 //   lookupAll(ips, opts)        -> Promise<Map ip -> result>; opts.apiKey picks the API
 //   fields(result, reason)      -> { shodan, ports, cves, shodanTags, shodanHostnames, shodanOrg, shodanLastSeen }
+//   inShodan(row)               -> true when the row's address has a Shodan record
 (function (root) {
   'use strict';
 
@@ -136,6 +137,13 @@
     };
   }
 
+  // A row from fields() whose address Shodan has a record of, open ports
+  // or not. Rows Shodan hasn't seen, rows that failed or weren't looked
+  // up, and rows outside AWS are all false.
+  function inShodan(row) {
+    return Boolean(row) && (row.shodan === STATUS.OPEN_PORTS || row.shodan === STATUS.NO_PORTS);
+  }
+
   function count(results) {
     const totals = { [STATUS.OPEN_PORTS]: 0, [STATUS.NO_PORTS]: 0, [STATUS.NO_DATA]: 0, [STATUS.FAILED]: 0, withCves: 0 };
     for (const r of results.values()) {
@@ -145,7 +153,7 @@
     return totals;
   }
 
-  const api = { URL, API_URL, STATUS, parseReply, parseApiReply, lookupAll, fields, count };
+  const api = { URL, API_URL, STATUS, parseReply, parseApiReply, lookupAll, fields, inShodan, count };
   if (node) module.exports = api;
   else (root.CTV = root.CTV || {}).shodan = api;
 })(this);

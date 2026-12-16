@@ -257,10 +257,22 @@
     }
   }
 
+  // The Shodan-only toggle narrows both the table and the export; it only
+  // counts once a Shodan lookup has run.
+  function shodanOnly() {
+    return Boolean(state.lookups && state.lookups.shodan) && $('shodan-only').checked;
+  }
+
+  function filtered() {
+    const v = view();
+    return shodanOnly() ? { ...v, rows: v.rows.filter(shodan.inShodan) } : v;
+  }
+
   function renderResults() {
     const hideUnmatched = $('hide-unmatched').checked;
-    const { rows: all, columns } = view();
+    const { rows: all, columns } = filtered();
     const rows = hideUnmatched ? all.filter((r) => r.inAws) : all;
+    $('shodan-only-toggle').hidden = !(state.lookups && state.lookups.shodan);
 
     const headRow = $('results-head-row');
     headRow.replaceChildren(...columns.map((c) => cellEl('th', c.label)));
@@ -336,7 +348,7 @@
 
   function exportCsv() {
     const listDate = state.data.createDate ? formatAwsDate(state.data.createDate) : '';
-    const { rows: viewRows, columns: viewColumns } = view();
+    const { rows: viewRows, columns: viewColumns } = filtered();
     const rows = viewRows.map((r) => ({ ...r, awsListDate: listDate }));
     const columns = [...viewColumns, { key: 'awsListDate', label: 'AWS list published' }];
     const blob = new Blob(['\ufeff' + csv.toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' });
@@ -434,6 +446,7 @@
   });
   $('export').addEventListener('click', exportCsv);
   $('hide-unmatched').addEventListener('change', renderResults);
+  $('shodan-only').addEventListener('change', renderResults);
   $('aws-file').addEventListener('change', (e) => e.target.files[0] && loadAwsFile(e.target.files[0]));
   $('ip-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('run').disabled) run();
