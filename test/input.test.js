@@ -26,15 +26,40 @@ test('pasted CSV column with header: header is ignored, not an error', () => {
   assert.equal(r.invalid.length, 0);
 });
 
-test('reports invalid addresses and IPv6 separately', () => {
-  const r = parse('10.0.0.300 10.0.0.0/40 1.2.3 2600:1f18::/36 fe80::1 3.80.0.1');
+test('reports invalid addresses', () => {
+  const r = parse('10.0.0.300 10.0.0.0/40 1.2.3 1::2::3 1:2:3:4:5:6:7:8:9 12345::1 2600::/129 3.80.0.1');
   assert.deepEqual(r.entries.map((e) => e.input), ['3.80.0.1']);
-  assert.deepEqual(r.invalid, ['10.0.0.300', '10.0.0.0/40', '1.2.3']);
-  assert.deepEqual(r.unsupported, ['2600:1f18::/36', 'fe80::1']);
+  assert.deepEqual(r.invalid, ['10.0.0.300', '10.0.0.0/40', '1.2.3', '1::2::3', '1:2:3:4:5:6:7:8:9', '12345::1', '2600::/129']);
+});
+
+test('reads IPv6: compressed, full, CIDR, bracketed, zoned, uppercase, IPv4 tail', () => {
+  const r = parse('2600:1f18::/36 fe80::1%eth0 [2600:1f18::5]:443 2600:1F18:0:0:0:0:0:9 :: ::ffff:3.80.0.1');
+  assert.deepEqual(r.entries.map((e) => e.input),
+    ['2600:1f18::/36', 'fe80::1', '2600:1f18::5', '2600:1F18:0:0:0:0:0:9', '::', '::ffff:3.80.0.1']);
+  assert.ok(r.entries.every((e) => e.family === 6));
+  assert.equal(r.invalid.length, 0);
+});
+
+test('reads defanged IPv6 and IPv6 dash ranges', () => {
+  assert.deepEqual(inputs('2600[:]1f18[::]1 2600:1f18[::]/36 2600::a - 2600::f 2600::1 \u2013 2600::9'),
+    ['2600:1f18::1', '2600:1f18::/36', '2600::a-2600::f', '2600::1-2600::9']);
+});
+
+test('times and MACs are not mistaken for IPv6', () => {
+  const r = parse('12:30:45 00:1a:2b:3c:4d:5e');
+  assert.equal(r.entries.length, 0);
+  assert.equal(r.invalid.length, 0);
+});
+
+test('mixed IPv4 and IPv6 paste', () => {
+  const r = parse('ip\n3.80.0.1\n2600:1f18::1\n10.0.0.0/24, 2600:1f18::/32');
+  assert.deepEqual(r.entries.map((e) => [e.input, e.family]),
+    [['3.80.0.1', 4], ['2600:1f18::1', 6], ['10.0.0.0/24', 4], ['2600:1f18::/32', 6]]);
 });
 
 test('drops duplicates, including CIDRs that normalise to the same block', () => {
   assert.deepEqual(inputs('3.80.0.1 3.80.0.1 10.0.0.0/24 10.0.0.7/24'), ['3.80.0.1', '10.0.0.0/24']);
+  assert.deepEqual(inputs('2600::1 2600:0:0:0:0:0:0:1 2600::/16 2600::5/16'), ['2600::1', '2600::/16']);
 });
 
 test('empty and nullish input', () => {

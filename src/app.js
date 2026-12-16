@@ -107,12 +107,11 @@
     const lead = document.createElement('p');
     lead.textContent = parsed.entries.length
       ? `Read ${plural(parsed.entries.length, 'entry', 'entries')}.`
-      : 'No IPv4 addresses found in what was pasted.';
+      : 'No IP addresses found in what was pasted.';
     box.append(lead);
 
     const notes = [
       [parsed.invalid, 'not valid addresses'],
-      [parsed.unsupported, 'IPv6, not checked yet'],
       [parsed.ignored, 'not addresses, skipped'],
     ];
     for (const [items, label] of notes) {

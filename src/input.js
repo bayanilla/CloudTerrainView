@@ -1,52 +1,66 @@
 // Forgiving parser for whatever an analyst pastes into the box: one per
 // line, comma or semicolon separated, spaces, tabs, a CSV column with a
-// header, defanged IPs like 10[.]0[.]0[.]1, single IPs, CIDRs and dash
-// ranges. Anything it can't use is reported back, never silently dropped.
+// header, defanged IPs like 10[.]0[.]0[.]1 or 2600[:]1f18[::]1, bracketed
+// or zoned IPv6, single IPs, CIDRs and dash ranges. Anything it can't use
+// is reported back, never silently dropped.
 (function (root) {
   'use strict';
 
-  const ipv4 = typeof module !== 'undefined' && module.exports ? require('./ipv4') : root.CTV.ipv4;
+  const ip = typeof module !== 'undefined' && module.exports ? require('./ip') : root.CTV.ip;
 
   const SEPARATORS = /[\s,;|"'`<>{}()\[\]]+/;
   // An IPv4 address with an optional /bits or -endIP, not glued to more digits or dots.
   const IPV4_TOKEN = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,3}|-\d{1,3}(?:\.\d{1,3}){3})?(?![\d.])/;
-  const IPV6_TOKEN = /^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:\/\d{1,3})?$/i;
+  // Hex, colons and dots, with an optional /bits or -endIP.
+  const IPV6_CHARS = /^[0-9a-f:.]+(?:\/\d+|-[0-9a-f:.]+)?$/i;
+  const ZONE_ID = /%[\w.]+(?=$|[\/-])/g; // fe80::1%eth0
   const DOTTED_DIGITS = /\d+\.\d+\.\d+/;
 
   function normalise(text) {
     return String(text || '')
       .replace(/\[\.\]|\(\.\)|\{\.\}|\[dot\]/gi, '.') // defanged dots
-      .replace(/(\d)\s*[-\u2013\u2014]\s*(\d)/g, '$1-$2'); // "a - b" ranges, en/em dashes
+      .replace(/\[:\]|([0-9a-f])\[::\]/gi, (m, hex) => (hex ? hex + '::' : ':')) // defanged colons
+      .replace(/(\d)\s*[-\u2013\u2014]\s*(\d)/g, '$1-$2') // "a - b" ranges, en/em dashes
+      .replace(/([0-9a-f:])\s*[-\u2013\u2014]\s*(?=[0-9a-f]*:)/gi, '$1-'); // same for IPv6
+  }
+
+  // IPv6-shaped: only hex, colons and dots, with a "::" or nearly all eight
+  // groups. Stops times (12:30:45) and MACs from being read as addresses.
+  function looksLikeIpv6(token) {
+    return IPV6_CHARS.test(token) && (token.includes('::') || token.split(':').length > 6);
   }
 
   // Returns:
-  //   entries:     [{ input, start, end }]  unique, in the order first seen
-  //   invalid:     ["10.0.0.300", ...]      looked like an IP but isn't valid
-  //   unsupported: ["2600:1f18::/36", ...]  IPv6, not handled yet
-  //   ignored:     ["ip_address", ...]      not an address at all (headers, notes)
+  //   entries: [{ input, family, start, end }]  unique, in the order first seen
+  //   invalid: ["10.0.0.300", "1::2::3", ...]   looked like an IP but isn't valid
+  //   ignored: ["ip_address", ...]              not an address at all (headers, notes)
   function parse(text) {
-    const result = { entries: [], invalid: [], unsupported: [], ignored: [] };
+    const result = { entries: [], invalid: [], ignored: [] };
     const seen = new Set();
 
     for (const token of normalise(text).split(SEPARATORS)) {
       if (!token) continue;
 
-      if (IPV6_TOKEN.test(token)) { result.unsupported.push(token); continue; }
-
-      const found = IPV4_TOKEN.exec(token);
-      if (!found) {
-        (DOTTED_DIGITS.test(token) ? result.invalid : result.ignored).push(token);
-        continue;
+      let value;
+      const unzoned = token.replace(ZONE_ID, '');
+      if (looksLikeIpv6(unzoned)) {
+        value = unzoned;
+      } else {
+        const found = IPV4_TOKEN.exec(token);
+        if (!found) {
+          (DOTTED_DIGITS.test(token) ? result.invalid : result.ignored).push(token);
+          continue;
+        }
+        value = found[0];
       }
 
-      const value = found[0];
-      const range = value.includes('-') ? ipv4.parseDashRange(value) : ipv4.parseCidr(value);
+      const range = ip.parse(value);
       if (!range) { result.invalid.push(token); continue; }
 
-      const key = range.start + '-' + range.end;
+      const key = range.family + ':' + range.start + '-' + range.end;
       if (seen.has(key)) continue;
       seen.add(key);
-      result.entries.push({ input: value, start: range.start, end: range.end });
+      result.entries.push({ input: value, ...range });
     }
     return result;
   }

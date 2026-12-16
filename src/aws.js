@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  const ipv4 = typeof module !== 'undefined' && module.exports ? require('./ipv4') : root.CTV.ipv4;
+  const ip = typeof module !== 'undefined' && module.exports ? require('./ip') : root.CTV.ip;
 
   const SOURCE_URL = 'https://ip-ranges.amazonaws.com/ip-ranges.json';
 
@@ -35,36 +35,41 @@
   }
 
   // Raw ip-ranges.json -> { createDate, syncToken, prefixes }.
-  // AWS lists the same prefix once per service (AMAZON, EC2, ...), so those
-  // rows are merged into one prefix carrying every service name.
+  // IPv4 rows ("prefixes", key ip_prefix) and IPv6 rows ("ipv6_prefixes",
+  // key ipv6_prefix) are read the same way. AWS lists the same prefix once
+  // per service (AMAZON, EC2, ...), so those rows are merged into one prefix
+  // carrying every service name.
   function load(json) {
     if (!json || !Array.isArray(json.prefixes)) {
       throw new Error('This does not look like AWS ip-ranges.json (no "prefixes" list).');
     }
+    const rows = [
+      ...json.prefixes.map((p) => [p.ip_prefix, p]),
+      ...(Array.isArray(json.ipv6_prefixes) ? json.ipv6_prefixes : []).map((p) => [p.ipv6_prefix, p]),
+    ];
     const byKey = new Map();
-    for (const p of json.prefixes) {
+    for (const [cidr, p] of rows) {
       const group = groupOf(p.region || '');
       if (!group) continue;
-      const range = ipv4.parseCidr(p.ip_prefix || '');
+      const range = ip.parse(cidr || '');
       if (!range) continue;
-      const key = p.ip_prefix + '|' + p.region + '|' + p.network_border_group;
+      const key = cidr + '|' + p.region + '|' + p.network_border_group;
       let entry = byKey.get(key);
       if (!entry) {
         entry = {
-          prefix: p.ip_prefix,
+          prefix: cidr,
           region: p.region,
           borderGroup: p.network_border_group || p.region,
           group,
           services: new Set(),
-          start: range.start,
-          end: range.end,
+          ...range,
         };
         byKey.set(key, entry);
       }
       entry.services.add(p.service);
     }
     const prefixes = [...byKey.values()].map((e) => ({ ...e, services: describeServices(e.services) }));
-    prefixes.sort((a, b) => a.start - b.start || b.end - a.end);
+    prefixes.sort(ip.compare);
     return { createDate: json.createDate || '', syncToken: json.syncToken || '', prefixes };
   }
 
@@ -82,18 +87,19 @@
   // "no match" row for each client entry that hits nothing.
   function match(entries, data, groups) {
     const wanted = new Set(groups);
-    const prefixes = data.prefixes.filter((p) => wanted.has(p.group));
+    const byFamily = { 4: [], 6: [] };
+    for (const p of data.prefixes) if (wanted.has(p.group)) byFamily[p.family].push(p);
     const rows = [];
     for (const entry of entries) {
       let hit = false;
-      for (const p of prefixes) {
+      for (const p of byFamily[entry.family]) {
         if (p.start > entry.end) break; // sorted by start, nothing further can overlap
-        const rel = ipv4.relation(entry, p);
+        const rel = ip.relation(entry, p);
         if (!rel) continue;
         hit = true;
         rows.push({
           input: entry.input,
-          addresses: ipv4.size(entry),
+          addresses: ip.count(entry),
           match: rel === 'inside' ? 'Inside AWS range' : 'Partly in AWS range',
           awsPrefix: p.prefix,
           region: p.region,
@@ -105,7 +111,7 @@
       if (!hit) {
         rows.push({
           input: entry.input,
-          addresses: ipv4.size(entry),
+          addresses: ip.count(entry),
           match: 'No match',
           awsPrefix: '',
           region: '',

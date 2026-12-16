@@ -58,3 +58,41 @@ test('region switches narrow the match', () => {
   assert.equal(run('3.80.1.5', ['west', 'gov'])[0].match, 'No match');
   assert.equal(run('15.200.0.10', ['gov'])[0].match, 'Inside AWS range');
 });
+
+test('load reads ipv6_prefixes with the same region filter and service merge', () => {
+  const v6 = data.prefixes.filter((p) => p.family === 6);
+  assert.deepEqual(v6.map((p) => [p.prefix, p.region]),
+    [['2600:1f12:feed::/48', 'us-gov-west-1'], ['2600:1f18:abcd::/48', 'us-east-1']]);
+  assert.deepEqual(v6[1].services, ['EC2']);
+});
+
+test('IPv6 entries match IPv6 prefixes', () => {
+  const [row] = run('2600:1f18:abcd:12::5');
+  assert.deepEqual(row, {
+    input: '2600:1f18:abcd:12::5',
+    addresses: 1,
+    match: 'Inside AWS range',
+    awsPrefix: '2600:1f18:abcd::/48',
+    region: 'us-east-1',
+    regionName: 'US East (N. Virginia)',
+    borderGroup: 'us-east-1',
+    services: 'EC2',
+  });
+  assert.equal(run('2600:1f12:feed::/64')[0].regionName, 'GovCloud (US-West)');
+  assert.equal(run('2600:1f12:feed::/64')[0].addresses, '2^64');
+  assert.equal(run('2600:1f18::/32')[0].match, 'Partly in AWS range');
+  assert.equal(run('2a05:d018:beef::1')[0].match, 'No match'); // eu-west-1, filtered out
+  assert.equal(run('2600:1f12:feed::1', ['east'])[0].match, 'No match');
+});
+
+test('families never cross-match', () => {
+  // Same low 32 bits as 3.80.1.5, but IPv6.
+  assert.equal(run('::3.80.1.5')[0].match, 'No match');
+  assert.equal(run('::ffff:3.80.1.5')[0].match, 'No match');
+});
+
+test('mixed IPv4 and IPv6 paste matches each against its own family', () => {
+  const rows = run('3.80.1.5\n2600:1f18:abcd::1\n8.8.8.8\n2001:db8::1');
+  assert.deepEqual(rows.map((r) => [r.input, r.region || 'none']),
+    [['3.80.1.5', 'us-east-1'], ['2600:1f18:abcd::1', 'us-east-1'], ['8.8.8.8', 'none'], ['2001:db8::1', 'none']]);
+});
