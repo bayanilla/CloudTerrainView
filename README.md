@@ -2,7 +2,7 @@
 
 Paste in your IP space and see which of it sits inside AWS US East, US West or GovCloud, with the region, border group and AWS service for each hit. Export the results to CSV.
 
-It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) and does the matching in your browser. Nothing is sent to your hosts or your AWS accounts. Your addresses stay in the browser unless you turn on reverse DNS (below), which sends the AWS matches to the public DNS resolver you pick.
+It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) and does the matching in your browser. Nothing is sent to your hosts or your AWS accounts. Your addresses stay in the browser unless you turn on reverse DNS or Shodan (below), which send the AWS matches to the public DNS resolver you pick or to Shodan.
 
 ## Using it
 
@@ -45,13 +45,34 @@ Tick **Look up PTR hostnames** before pressing **Check** and pick a resolver (Cl
 | Lookup failed | Timeout, resolver error or network error. The status line gives the reasons |
 | Not looked up: … | Skipped (more than 256 addresses, over the lookup limit, or stopped) |
 
+## Shodan (optional, off by default)
+
+Tick **Look up open ports and known CVEs on Shodan** before pressing **Check**.
+
+- **Without a key** the page asks Shodan's free [InternetDB](https://internetdb.shodan.io) about each address. Two lookups run at a time with an 8 second timeout.
+- **With your own Shodan API key** (paste it in **Shodan API key**) it uses the Shodan API's host lookup instead, which adds the organisation and when Shodan last saw the host. Lookups run one a second, Shodan's usual API rate limit, so 300 addresses take about five minutes. A rejected key (HTTP 401 or 403) stops the run and says so.
+- **The key** only goes to `api.shodan.io`, never into the table or the export. It's forgotten when you close the page unless you tick **Remember in this browser**, which keeps it in this browser's local storage until you untick it.
+
+- **Who sees what:** Shodan sees every address that's looked up. It answers from data it already collected, so your hosts are never contacted.
+- **What gets looked up and limits:** the same addresses as reverse DNS (only AWS matches, blocks up to 256 addresses, at most 1,024 per check). **Stop lookups** ends both.
+- **Terms:** Shodan offers InternetDB free for non-commercial use: fine inside a company, not for building a paid product. With a key, your Shodan plan's terms apply.
+- **Results:** one row per looked-up IP (shared with reverse DNS when both are on), with these columns, which also go into the CSV:
+
+| Column | Meaning |
+|---|---|
+| Shodan | `Open ports`, `No open ports`, `Not in Shodan` (InternetDB has no record), `Lookup failed: …` or `Not looked up: …` |
+| Open ports | Ports Shodan has seen open, space separated |
+| Known CVEs | CVEs Shodan associates with the host. Shodan lists both verified and unverified ones, so treat them as leads |
+| Shodan tags | Shodan's labels, like `cloud`, `vpn` or `self-signed` |
+| Shodan hostnames | Names Shodan has seen for the address (reverse DNS and certificates) |
+| Shodan org | With a key only: the organisation Shodan lists for the address |
+| Shodan last seen | With a key only: the date Shodan last updated the host |
+
+The totals add chips for addresses with open ports (always shown) and with known CVEs. InternetDB is refreshed weekly, so it can lag behind what's live.
+
 ## Passive by construction
 
-The page carries a Content-Security-Policy that only lets it connect to `ip-ranges.amazonaws.com`, `cloudflare-dns.com` and `dns.google`, and blocks images, frames and plugins. So even a bug can't make it reach the client's hosts: the browser refuses.
-
-## Not done yet
-
-- Shodan lookup
+The page carries a Content-Security-Policy that only lets it connect to `ip-ranges.amazonaws.com`, `cloudflare-dns.com`, `dns.google`, `internetdb.shodan.io` and `api.shodan.io`, and blocks images, frames and plugins. So even a bug can't make it reach the client's hosts: the browser refuses.
 
 ## Development
 
@@ -61,8 +82,10 @@ No build step. The logic is plain JavaScript in `src/`, one module per job:
 - `input.js`: the forgiving paste parser
 - `aws.js`: loading and matching AWS ranges
 - `csv.js`: CSV export (formula-safe for Excel)
-- `rdns.js`: reverse names, PTR hostname classification, DoH reply parsing and the rate-limited lookup runner (the fetch function is passed in, so tests need no network)
-- `rdns-plan.js`: which matched addresses to look up (lookup cap, 256-address block limit) and flattening the answers back into rows
+- `lookup.js`: the shared rate-limited lookup runner and fetch-with-timeout (the fetch function is passed in, so tests need no network)
+- `rdns.js`: reverse names, PTR hostname classification and DoH reply parsing
+- `shodan.js`: Shodan lookups (InternetDB without a key, the Shodan API with one) and reply parsing
+- `rdns-plan.js`: which matched addresses to look up (lookup cap, 256-address block limit) and flattening reverse DNS and Shodan answers back into rows
 - `app.js`: page wiring only
 
 Run the tests with Node 18 or later:

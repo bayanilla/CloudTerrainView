@@ -1,4 +1,4 @@
-// Which addresses to reverse-look-up for a set of AWS match rows, and how
+// Which addresses to look up (reverse DNS, Shodan) for a set of AWS match rows, and how
 // the answers fold back into flat, spreadsheet-friendly rows.
 //
 // Only the part of an entry that sits inside the matched AWS prefix is
@@ -9,7 +9,7 @@
 //
 // Interface:
 //   plan(rows, limits?)            -> { ips, perRow, skipped: { tooLarge, overCap } }
-//   expand(rows, planned, results) -> rows with ip, ptr and hostType added
+//   expand(rows, planned, lookups) -> rows with ip and each lookup's columns added
 //   count(results)                 -> { [type]: n }
 (function (root) {
   'use strict';
@@ -57,14 +57,22 @@
 
   // One output row per looked-up IP, carrying its entry's AWS columns, so
   // the CSV stays flat. Rows that were not looked up keep one line each.
-  function expand(rows, planned, results) {
+  // lookups: [{ results: Map ip -> result, fields(result, reason) -> columns }],
+  // one per lookup that ran (reverse DNS, Shodan).
+  function expand(rows, planned, lookups) {
     const out = [];
+    const cells = (fn) => Object.assign({}, ...lookups.map(fn));
     rows.forEach((row, i) => {
       const p = planned.perRow[i];
-      if (!Array.isArray(p)) { out.push({ ...row, ip: '', ptr: '', hostType: p || '' }); return; }
+      if (!Array.isArray(p)) {
+        out.push({ ...row, ip: '', ...cells((l) => l.fields(null, p || '')) });
+        return;
+      }
       for (const ip of p) {
-        const r = results.get(ip);
-        out.push({ ...row, ip, ptr: r ? r.hostname : '', hostType: r ? r.type : NOT_LOOKED_UP.stopped() });
+        out.push({ ...row, ip, ...cells((l) => {
+          const r = l.results.get(ip);
+          return l.fields(r || null, r ? '' : NOT_LOOKED_UP.stopped());
+        }) });
       }
     });
     return out;

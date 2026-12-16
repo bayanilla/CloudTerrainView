@@ -9,10 +9,13 @@
 //   classify(hostname)    -> one of TYPES
 //   parseAnswer(json)     -> { hostname, type, detail? }
 //   lookupAll(ips, opts)  -> Promise<Map ip -> { hostname, type, detail? }>
+//   fields(result, reason) -> { ptr, hostType } for the table and CSV
 (function (root) {
   'use strict';
 
-  const ip = typeof module !== 'undefined' && module.exports ? require('./ip') : root.CTV.ip;
+  const node = typeof module !== 'undefined' && module.exports;
+  const ip = node ? require('./ip') : root.CTV.ip;
+  const lookup = node ? require('./lookup') : root.CTV.lookup;
 
   const RESOLVERS = [
     { id: 'cloudflare', label: 'Cloudflare', url: 'https://cloudflare-dns.com/dns-query', headers: { accept: 'application/dns-json' } },
@@ -93,54 +96,35 @@
   async function lookupOne(ip, resolver, fetchFn, timeoutMs, signal) {
     const name = reverseName(ip);
     if (!name) return failed('Not an IP address');
-    const controller = new AbortController();
-    const stop = () => controller.abort();
-    if (signal) signal.addEventListener('abort', stop);
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => { controller.abort(); reject(new Error('Timed out')); }, timeoutMs);
-    });
     try {
       const url = `${resolver.url}?name=${encodeURIComponent(name)}&type=PTR`;
-      const response = await Promise.race([fetchFn(url, {
-        headers: resolver.headers, signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer',
-      }), timeout]);
-      if (!response.ok) return failed('HTTP ' + response.status);
-      return parseAnswer(await Promise.race([response.json(), timeout]));
+      const reply = await lookup.fetchJson(url, { headers: resolver.headers }, { fetch: fetchFn, timeoutMs, signal });
+      if (!reply.ok) return failed('HTTP ' + reply.status);
+      return parseAnswer(reply.json);
     } catch (err) {
       return failed(err && err.message === 'Timed out' ? 'Timed out' : 'Network error');
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', stop);
     }
   }
 
   // Look up every ip, at most `concurrency` at a time. Stopping through
   // `signal` drops unfinished lookups: they are absent from the map, not
   // reported as failures.
-  async function lookupAll(ips, options) {
+  function lookupAll(ips, options) {
     const {
       resolver = RESOLVERS[0].id, fetch: fetchFn, concurrency = 6, timeoutMs = 5000, signal, onProgress,
     } = options || {};
-    const chosen = resolverById(resolver);
-    const results = new Map();
-    let next = 0;
-    const stopped = () => Boolean(signal && signal.aborted);
-
-    async function worker() {
-      while (next < ips.length && !stopped()) {
-        const ip = ips[next++];
-        const result = await lookupOne(ip, chosen, fetchFn, timeoutMs, signal);
-        if (stopped()) return;
-        results.set(ip, result);
-        if (onProgress) onProgress(results.size, ips.length);
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(concurrency, ips.length) }, worker));
-    return results;
+    let chosen;
+    try { chosen = resolverById(resolver); } catch (err) { return Promise.reject(err); }
+    return lookup.runAll(ips, (ip) => lookupOne(ip, chosen, fetchFn, timeoutMs, signal), { concurrency, signal, onProgress });
   }
 
-  const api = { RESOLVERS, TYPES, reverseName, classify, parseAnswer, lookupAll };
+  // The table and CSV columns for one looked-up IP (result), or for a row
+  // that wasn't looked up (reason).
+  function fields(result, reason) {
+    return result ? { ptr: result.hostname, hostType: result.type } : { ptr: '', hostType: reason || '' };
+  }
+
+  const api = { RESOLVERS, TYPES, reverseName, classify, parseAnswer, lookupAll, fields };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.CTV = root.CTV || {}).rdns = api;
 })(this);
