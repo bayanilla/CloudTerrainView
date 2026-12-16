@@ -118,3 +118,14 @@ tr.unmatched td { color: var(--row-dim); }
 
 .foot { color: var(--muted); font-size: 13px; padding-bottom: 32px; }
 .foot a { color: inherit; }
+
+/* Reverse DNS */
+.rdns-options { border: 0; padding: 0; margin: 0 0 14px; }
+.rdns-options legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.rdns-options > label { margin-right: 18px; }
+.rdns-options .hint { margin: 6px 0 0; font-size: 13px; }
+.rdns-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; color: var(--muted); }
+.rdns-progress button { padding: 4px 12px; font-size: 13px; }
+.total.generic { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+tr.generic td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+tr.generic td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
