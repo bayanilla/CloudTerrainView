@@ -29,9 +29,14 @@
     { key: 'shodanTags', label: 'Shodan tags' },
     { key: 'shodanHostnames', label: 'Shodan hostnames', mono: true },
   ];
+  // Only the Shodan API (with a key) knows these.
+  const SHODAN_API_COLUMNS = [
+    { key: 'shodanOrg', label: 'Shodan org' },
+    { key: 'shodanLastSeen', label: 'Shodan last seen' },
+  ];
 
   // lookups: finished lookup run { planned, rdns, shodan, stopped }, or null;
-  //   rdns is { results, resolver } and shodan is { results }, each null if
+  //   rdns is { results, resolver } and shodan is { results, withKey }, each null if
   //   that lookup was off.
   // lookup: AbortController of the run in progress, or null.
   const state = { data: null, rows: [], lookups: null, lookup: null };
@@ -138,6 +143,7 @@
   async function runLookups(wantRdns, wantShodan) {
     const planned = rdnsPlan.plan(state.rows);
     const resolver = $('rdns-resolver').value;
+    const apiKey = $('shodan-key').value.trim();
     const controller = new AbortController();
     state.lookup = controller;
     const total = planned.ips.length;
@@ -155,7 +161,7 @@
         resolver, fetch: fetchFn, signal: controller.signal, onProgress: (n) => { done.rdns = n; progress(); },
       }) : null,
       wantShodan ? shodan.lookupAll(planned.ips, {
-        fetch: fetchFn, signal: controller.signal, onProgress: (n) => { done.shodan = n; progress(); },
+        apiKey, fetch: fetchFn, signal: controller.signal, onProgress: (n) => { done.shodan = n; progress(); },
       }) : null,
     ]);
     if (state.lookup !== controller) return; // a newer check replaced this one
@@ -163,7 +169,7 @@
     state.lookups = {
       planned,
       rdns: rdnsResults && { results: rdnsResults, resolver },
-      shodan: shodanResults && { results: shodanResults },
+      shodan: shodanResults && { results: shodanResults, withKey: Boolean(apiKey) },
       stopped: controller.signal.aborted,
     };
     showLookupStatus(lookupSummary(state.lookups), false);
@@ -194,7 +200,7 @@
       if (reasons.length) parts.push(`Reverse DNS failures: ${reasons.join(', ')}.`);
     }
     if (sh) {
-      parts.push(`Shodan InternetDB: ${sh.results.size.toLocaleString()} of ${total} looked up.`);
+      parts.push(`${sh.withKey ? 'Shodan API (your key)' : 'Shodan InternetDB'}: ${sh.results.size.toLocaleString()} of ${total} looked up.`);
       const reasons = failureReasons(sh.results);
       if (reasons.length) parts.push(`Shodan failures: ${reasons.join(', ')}.`);
     }
@@ -218,7 +224,7 @@
     }
     if (run_.shodan) {
       lookups.push({ results: run_.shodan.results, fields: shodan.fields });
-      columns.push(...SHODAN_COLUMNS);
+      columns.push(...SHODAN_COLUMNS, ...(run_.shodan.withKey ? SHODAN_API_COLUMNS : []));
     }
     return { rows: rdnsPlan.expand(state.rows, run_.planned, lookups), columns };
   }
@@ -375,6 +381,30 @@
     }
   }
 
+  // ---- Shodan API key -------------------------------------------------
+  // Kept in the page only, unless the viewer ticks Remember: then in this
+  // browser's storage until they untick it or clear the box.
+
+  const KEY_STORE = 'cloudterrainview-shodan-key';
+
+  function initShodanKey() {
+    let saved = null;
+    try { saved = localStorage.getItem(KEY_STORE); } catch (_) { /* storage blocked */ }
+    if (saved) {
+      $('shodan-key').value = saved;
+      $('shodan-remember').checked = true;
+    }
+    const sync = () => {
+      const key = $('shodan-key').value.trim();
+      try {
+        if ($('shodan-remember').checked && key) localStorage.setItem(KEY_STORE, key);
+        else localStorage.removeItem(KEY_STORE);
+      } catch (_) { /* storage blocked */ }
+    };
+    $('shodan-remember').addEventListener('change', sync);
+    $('shodan-key').addEventListener('change', sync);
+  }
+
   // ---- Helpers --------------------------------------------------------
 
   function cellEl(tag, text) {
@@ -392,6 +422,7 @@
   initTheme();
   renderRegionOptions();
   renderResolverOptions();
+  initShodanKey();
   $('run').addEventListener('click', run);
   $('rdns-stop').addEventListener('click', stopLookups);
   $('clear').addEventListener('click', () => {

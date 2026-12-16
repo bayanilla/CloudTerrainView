@@ -15,14 +15,14 @@ test('parseReply reads ports, CVEs, tags and hostnames', () => {
   });
   assert.deepEqual(r, {
     status: STATUS.OPEN_PORTS, ports: [22, 443, 8080], hostnames: ['ec2-3-80-12-4.compute-1.amazonaws.com'],
-    tags: ['cloud'], vulns: ['CVE-2023-1', 'CVE-2024-2'],
+    tags: ['cloud'], vulns: ['CVE-2023-1', 'CVE-2024-2'], org: '', lastSeen: '',
   });
 });
 
 test('parseReply: a known address with no ports, and an unknown one', () => {
   assert.equal(shodan.parseReply(200, { ports: [], vulns: [] }).status, STATUS.NO_PORTS);
   assert.deepEqual(shodan.parseReply(404, { detail: 'No information available' }),
-    { status: STATUS.NO_DATA, ports: [], hostnames: [], tags: [], vulns: [] });
+    { status: STATUS.NO_DATA, ports: [], hostnames: [], tags: [], vulns: [], org: '', lastSeen: '' });
 });
 
 test('parseReply: errors, rate limits and junk are failures with a reason', () => {
@@ -40,6 +40,7 @@ test('fields flattens a result for the table and CSV', () => {
   const r = shodan.parseReply(200, { ports: [443, 22], vulns: ['CVE-2023-1'], tags: ['cloud', 'vpn'], hostnames: ['a.example'] });
   assert.deepEqual(shodan.fields(r, ''), {
     shodan: 'Open ports', ports: '22 443', cves: 'CVE-2023-1', shodanTags: 'cloud vpn', shodanHostnames: 'a.example',
+    shodanOrg: '', shodanLastSeen: '',
   });
   assert.equal(shodan.fields(shodan.parseReply(503, null), '').shodan, 'Lookup failed: HTTP 503');
   assert.equal(shodan.fields(null, 'Not looked up: stopped').shodan, 'Not looked up: stopped');
@@ -106,4 +107,55 @@ test('lookupAll stops on abort and leaves unfinished addresses out', async () =>
   const results = await shodan.lookupAll(ips, { fetch, signal: controller.signal });
   assert.ok(calls <= 3, `made ${calls} calls`);
   assert.ok(results.size < 2);
+});
+
+// ---- With an API key ----------------------------------------------------
+
+test('parseApiReply reads the host, org and last seen date', () => {
+  const r = shodan.parseApiReply(200, {
+    ip_str: '3.80.12.4', ports: [443, 22], hostnames: ['a.example'], tags: ['cloud'], org: 'Amazon Technologies Inc.',
+    last_update: '2026-12-10T04:12:33.123456', vulns: ['CVE-2024-2'],
+    data: [{ port: 22, vulns: { 'CVE-2023-1': { verified: false } } }, { port: 443 }],
+  });
+  assert.deepEqual(r, {
+    status: STATUS.OPEN_PORTS, ports: [22, 443], hostnames: ['a.example'], tags: ['cloud'],
+    vulns: ['CVE-2023-1', 'CVE-2024-2'], org: 'Amazon Technologies Inc.', lastSeen: '2026-12-10',
+  });
+  assert.equal(shodan.fields(r, '').shodanOrg, 'Amazon Technologies Inc.');
+});
+
+test('parseApiReply: unknown address, bad key, rate limit', () => {
+  assert.equal(shodan.parseApiReply(404, { error: 'No information available for that IP.' }).status, STATUS.NO_DATA);
+  assert.equal(shodan.parseApiReply(401, { error: 'Invalid API key' }).detail, 'Invalid API key (HTTP 401)');
+  assert.equal(shodan.parseApiReply(429, null).detail, 'Rate limited (HTTP 429)');
+  assert.equal(shodan.parseApiReply(200, 'x').detail, 'Unreadable reply');
+});
+
+test('lookupAll with a key calls the Shodan API one at a time, spaced out', async () => {
+  const calls = [];
+  const fetch = async (url) => { calls.push([url, Date.now()]); return reply({ ports: [22] }); };
+  const results = await shodan.lookupAll(['3.80.0.1', '3.80.0.2', '3.80.0.3'], { fetch, apiKey: ' k&y ', intervalMs: 30 });
+  assert.deepEqual(calls.map((c) => c[0]), [
+    'https://api.shodan.io/shodan/host/3.80.0.1?key=k%26y',
+    'https://api.shodan.io/shodan/host/3.80.0.2?key=k%26y',
+    'https://api.shodan.io/shodan/host/3.80.0.3?key=k%26y',
+  ]);
+  for (let i = 1; i < calls.length; i++) assert.ok(calls[i][1] - calls[i - 1][1] >= 25, 'spaced out');
+  assert.equal(results.get('3.80.0.3').status, STATUS.OPEN_PORTS);
+});
+
+test('lookupAll stops after the API rejects the key, keeping the reason', async () => {
+  let calls = 0;
+  const fetch = async () => { calls++; return reply({ error: 'Invalid API key' }, 401); };
+  const ips = Array.from({ length: 5 }, (_, i) => `3.80.0.${i}`);
+  const results = await shodan.lookupAll(ips, { fetch, apiKey: 'bad', intervalMs: 5 });
+  assert.equal(calls, 1);
+  assert.equal(results.size, 1);
+  assert.equal(results.get('3.80.0.0').detail, 'Invalid API key (HTTP 401)');
+});
+
+test('lookupAll without a key never sends one', async () => {
+  const urls = [];
+  await shodan.lookupAll(['3.80.0.1'], { fetch: async (url) => { urls.push(url); return reply(null, 404); }, apiKey: '  ' });
+  assert.deepEqual(urls, ['https://internetdb.shodan.io/3.80.0.1']);
 });

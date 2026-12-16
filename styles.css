@@ -389,6 +389,18 @@ tr.unmatched td { color: var(--row-dim); }
   color: var(--fg);
 }
 .rdns-options .hint { margin: 6px 0 0; }
+.rdns-options .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 13px; }
+.rdns-options .key-row .hint { margin: 0; display: inline; }
+.rdns-options input[type="password"] {
+  font: 13px/1.4 var(--mono);
+  width: 22rem; max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--ctl-line);
+  border-radius: var(--r);
+  background: var(--ctl);
+  color: var(--fg);
+}
+.rdns-options input[type="password"]:focus { outline: none; border-color: var(--accent); }
 .rdns-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; color: var(--muted); font-size: 13px; }
 .rdns-progress button { padding: 4px 12px; }
 .total.generic { border-color: var(--accent); color: var(--accent); font-weight: 600; }

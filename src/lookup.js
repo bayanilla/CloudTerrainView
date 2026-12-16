@@ -6,9 +6,10 @@
 //   fetchJson(url, init, { fetch, timeoutMs, signal }) -> Promise<{ status, json }>
 //       Rejects with Error('Timed out') or the fetch's own error. json is
 //       null when the body isn't JSON.
-//   runAll(items, work, { concurrency, signal, onProgress }) -> Promise<Map item -> result>
+//   runAll(items, work, { concurrency, intervalMs, signal, onProgress }) -> Promise<Map item -> result>
 //       Stopping through `signal` drops unfinished items: they are absent
-//       from the map, not reported as failures.
+//       from the map, not reported as failures. intervalMs spaces out the
+//       start of each piece of work, for APIs with a per-second limit.
 (function (root) {
   'use strict';
 
@@ -35,14 +36,32 @@
     }
   }
 
-  async function runAll(items, work, { concurrency = 6, signal, onProgress } = {}) {
+  // Resolves after ms, or as soon as signal aborts.
+  function wait(ms, signal) {
+    return new Promise((resolve) => {
+      if (signal && signal.aborted) { resolve(); return; }
+      const done = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', done); resolve(); };
+      const timer = setTimeout(done, ms);
+      if (signal) signal.addEventListener('abort', done);
+    });
+  }
+
+  async function runAll(items, work, { concurrency = 6, intervalMs = 0, signal, onProgress } = {}) {
     const results = new Map();
     let next = 0;
+    let nextStart = 0;
     const stopped = () => Boolean(signal && signal.aborted);
 
     async function worker() {
       while (next < items.length && !stopped()) {
         const item = items[next++];
+        if (intervalMs) {
+          const now = Date.now();
+          const at = Math.max(now, nextStart);
+          nextStart = at + intervalMs;
+          if (at > now) await wait(at - now, signal);
+          if (stopped()) return;
+        }
         const result = await work(item);
         if (stopped()) return;
         results.set(item, result);

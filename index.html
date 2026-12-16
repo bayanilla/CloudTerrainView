@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Passive by construction: the browser refuses any request except AWS's
-       range list, the two DNS-over-HTTPS resolvers and Shodan's InternetDB, and
+       range list, the two DNS-over-HTTPS resolvers and Shodan (InternetDB and API), and
        loads no images, frames or plugins. Keep this list in step with aws.js,
        rdns.js and shodan.js. -->
-  <meta http-equiv="Content-Security-Policy" content="connect-src https://ip-ranges.amazonaws.com https://cloudflare-dns.com https://dns.google https://internetdb.shodan.io; img-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="connect-src https://ip-ranges.amazonaws.com https://cloudflare-dns.com https://dns.google https://internetdb.shodan.io https://api.shodan.io; img-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>CloudTerrainView</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -63,9 +63,17 @@
       <fieldset class="rdns-options">
         <legend>Shodan (optional)</legend>
         <label><input id="shodan-enable" type="checkbox"> Look up open ports and known CVEs on Shodan for addresses that match AWS</label>
-        <p class="hint">Off by default. Uses Shodan's free InternetDB, no API key needed. When on, each matching address
-          is sent to Shodan, which answers from data it already collected: your hosts are never contacted.
-          Same limits as reverse DNS. Shodan offers InternetDB free for non-commercial use, which covers internal use but not paid products.</p>
+        <div class="key-row">
+          <label for="shodan-key">Shodan API key <span class="hint">(optional)</span></label>
+          <input id="shodan-key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to use the free InternetDB">
+          <label><input id="shodan-remember" type="checkbox"> Remember in this browser</label>
+        </div>
+        <p class="hint">Off by default. When on, each matching address is sent to Shodan, which answers from data it already
+          collected: your hosts are never contacted. Same limits as reverse DNS.
+          Without a key it uses Shodan's free InternetDB (non-commercial use: fine internally, not for paid products).
+          With your own key it uses the Shodan API, which adds the organisation and when Shodan last saw the host,
+          and runs one lookup a second. The key only goes to api.shodan.io and is never put in the export;
+          it's kept only until you close the page unless you tick Remember.</p>
       </fieldset>
 
       <div class="actions">
