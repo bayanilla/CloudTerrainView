@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudTerrainView</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>CloudTerrainView</h1>
+    <p class="lede">See which of your IP space sits in AWS US East, US West and GovCloud.
+      Passive only: this page reads AWS's public range list, and your addresses never leave this browser.</p>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="aws-heading">
+      <h2 id="aws-heading">AWS ranges</h2>
+      <p id="aws-status" class="status" role="status">Loading AWS's published ranges…</p>
+      <div id="aws-fallback" class="fallback" hidden>
+        <p>Couldn't download the list automatically. Save
+          <a href="https://ip-ranges.amazonaws.com/ip-ranges.json" target="_blank" rel="noopener">ip-ranges.json</a>
+          from AWS, then load it here:</p>
+      </div>
+      <label class="file-button">
+        <input id="aws-file" type="file" accept=".json,application/json">
+        <span>Load a saved ip-ranges.json</span>
+      </label>
+    </section>
+
+    <section class="panel" aria-labelledby="input-heading">
+      <h2 id="input-heading">Your IP space</h2>
+      <label for="ip-input" class="hint">Paste anything: one per line, comma separated, a spreadsheet column,
+        single IPs, CIDRs (10.0.0.0/24) or ranges (10.0.0.1-10.0.0.50).</label>
+      <textarea id="ip-input" rows="10" spellcheck="false" autocomplete="off"
+        placeholder="3.80.12.4&#10;52.94.0.0/22, 15.200.1.10&#10;18.204.0.1 - 18.204.0.40"></textarea>
+
+      <fieldset class="regions">
+        <legend>Regions to check</legend>
+        <div id="region-options"></div>
+      </fieldset>
+
+      <div class="actions">
+        <button id="run" type="button" disabled>Check</button>
+        <button id="clear" type="button" class="secondary">Clear</button>
+      </div>
+      <div id="parse-summary" class="parse-summary" hidden></div>
+    </section>
+
+    <section id="results" class="panel" aria-labelledby="results-heading" hidden>
+      <div class="results-head">
+        <h2 id="results-heading">Results</h2>
+        <button id="export" type="button">Export CSV</button>
+      </div>
+      <div id="totals" class="totals"></div>
+      <label class="toggle"><input id="hide-unmatched" type="checkbox"> Hide addresses with no AWS match</label>
+      <div class="table-wrap">
+        <table>
+          <thead><tr id="results-head-row"></tr></thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>AWS range data: <a href="https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html" target="_blank" rel="noopener">AWS IP address ranges</a>.
+      IPv4 only for now.</p>
+  </footer>
+
+  <script src="src/ipv4.js"></script>
+  <script src="src/input.js"></script>
+  <script src="src/aws.js"></script>
+  <script src="src/csv.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

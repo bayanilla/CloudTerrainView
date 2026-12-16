@@ -1,0 +1,10 @@
+{
+  "name": "cloudterrainview",
+  "version": "0.1.0",
+  "description": "Passive view of which of a client's IPs sit in AWS US East, US West and GovCloud ranges.",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED"
+}

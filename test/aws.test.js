@@ -1,0 +1,60 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const aws = require('../src/aws');
+const { parse } = require('../src/input');
+const fixture = require('./fixtures/ip-ranges.sample.json');
+
+const data = aws.load(fixture);
+const ALL = ['east', 'west', 'gov'];
+const run = (text, groups = ALL) => aws.match(parse(text).entries, data, groups);
+
+test('load keeps only US East, US West and GovCloud', () => {
+  const regions = new Set(data.prefixes.map((p) => p.region));
+  assert.deepEqual([...regions].sort(), ['us-east-1', 'us-gov-west-1', 'us-west-2']);
+  assert.equal(data.syncToken, '1765900000');
+});
+
+test('load merges duplicate service rows and hides the AMAZON umbrella', () => {
+  const p = data.prefixes.find((x) => x.prefix === '3.80.0.0/12');
+  assert.deepEqual(p.services, ['EC2']);
+  const amazonOnly = data.prefixes.find((x) => x.prefix === '52.94.0.0/22');
+  assert.deepEqual(amazonOnly.services, ['AMAZON']);
+});
+
+test('load rejects files that are not ip-ranges.json', () => {
+  assert.throws(() => aws.load({ hello: 'world' }), /ip-ranges\.json/);
+});
+
+test('match tags region, service and border group', () => {
+  const [row] = run('3.80.1.5');
+  assert.equal(row.match, 'Inside AWS range');
+  assert.equal(row.awsPrefix, '3.80.0.0/12');
+  assert.equal(row.region, 'us-east-1');
+  assert.equal(row.regionName, 'US East (N. Virginia)');
+  assert.equal(row.services, 'EC2');
+});
+
+test('match finds GovCloud and local-zone border groups', () => {
+  assert.equal(run('15.200.0.10')[0].regionName, 'GovCloud (US-West)');
+  assert.equal(run('15.181.0.9')[0].borderGroup, 'us-west-2-lax-1');
+});
+
+test('a client block can be partly in AWS', () => {
+  const [row] = run('3.0.0.0/8');
+  assert.equal(row.match, 'Partly in AWS range');
+});
+
+test('a client block can overlap several AWS prefixes', () => {
+  const rows = run('52.94.0.0/16');
+  assert.ok(rows.length >= 2);
+});
+
+test('non-AWS and out-of-scope addresses come back as No match', () => {
+  assert.equal(run('8.8.8.8')[0].match, 'No match');
+  assert.equal(run('13.248.0.1')[0].match, 'No match'); // eu-west-1, filtered out
+});
+
+test('region switches narrow the match', () => {
+  assert.equal(run('3.80.1.5', ['west', 'gov'])[0].match, 'No match');
+  assert.equal(run('15.200.0.10', ['gov'])[0].match, 'Inside AWS range');
+});
