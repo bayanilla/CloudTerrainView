@@ -11,7 +11,9 @@ It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.ama
 3. Paste your IPs in the box and press **Check** (or Ctrl/Cmd+Enter).
 4. **Export CSV** saves the table, stamped with the date of the AWS list it was checked against.
 
-The box takes whatever you have: one per line, comma or semicolon separated, a column copied out of a spreadsheet (headers are skipped), single IPs, CIDRs (`10.0.0.0/24`), ranges (`10.0.0.1-10.0.0.50`, spaces optional), and defanged addresses (`10[.]0[.]0[.]1`). Anything it can't use is listed under the box so nothing disappears silently.
+The box takes whatever you have: one per line, comma or semicolon separated, a column copied out of a spreadsheet (headers are skipped), single IPs, CIDRs (`10.0.0.0/24`, `2600:1f18::/36`), ranges (`10.0.0.1-10.0.0.50`, spaces optional), and defanged addresses (`10[.]0[.]0[.]1`, `2600[:]1f18[::]1`). IPv6 can be compressed or full, bracketed (`[2600::1]`), carry a zone id (`fe80::1%eth0`, the zone is dropped) or an IPv4 tail (`::ffff:3.80.0.1`). Anything it can't use is listed under the box so nothing disappears silently.
+
+IPv6 entries are only checked against AWS's IPv6 prefixes, IPv4 only against IPv4. IPv6 blocks are huge, so the Addresses column shows big CIDR-sized counts as a power of two (`2^96` for a /32).
 
 ## What the results mean
 
@@ -25,7 +27,6 @@ The box takes whatever you have: one per line, comma or semicolon separated, a c
 
 ## Not done yet
 
-- IPv6 (flagged under the box, not checked)
 - Reverse DNS, to spot assets that only answer to a generic EC2 hostname
 - Shodan lookup
 
@@ -33,7 +34,7 @@ The box takes whatever you have: one per line, comma or semicolon separated, a c
 
 No build step. The logic is plain JavaScript in `src/`, one module per job:
 
-- `ipv4.js`: address and CIDR math
+- `ip.js`: address and CIDR math for IPv4 and IPv6
 - `input.js`: the forgiving paste parser
 - `aws.js`: loading and matching AWS ranges
 - `csv.js`: CSV export (formula-safe for Excel)
