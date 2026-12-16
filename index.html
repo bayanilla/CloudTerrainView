@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="graphite">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,13 +7,18 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <h1>CloudTerrainView</h1>
-    <p class="lede">See which of your IP space sits in AWS US East, US West and GovCloud.
-      Passive only: this page reads AWS's public range list, and your addresses never leave this browser.</p>
+  <header class="bar">
+    <h1 class="brand"><b>CloudTerrainView</b> <span class="view">AWS range check</span></h1>
+    <div class="seg theme-switch" role="group" aria-label="Theme">
+      <button type="button" data-theme-choice="graphite" aria-pressed="true">Graphite</button>
+      <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+    </div>
   </header>
 
   <main>
+    <p class="lede">See which of your IP space sits in AWS US East, US West and GovCloud.
+      Passive only: this page reads AWS's public range list, and your addresses never leave this browser.</p>
+
     <section class="panel" aria-labelledby="aws-heading">
       <h2 id="aws-heading">AWS ranges</h2>
       <p id="aws-status" class="status" role="status">Loading AWS's published ranges…</p>
@@ -37,7 +42,7 @@
 
       <fieldset class="regions">
         <legend>Regions to check</legend>
-        <div id="region-options"></div>
+        <div id="region-options" class="seg"></div>
       </fieldset>
 
       <div class="actions">

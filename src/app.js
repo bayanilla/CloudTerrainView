@@ -187,6 +187,34 @@
     return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
   }
 
+  // ---- Theme ----------------------------------------------------------
+  // Graphite unless the viewer picked another; the pick is remembered in this
+  // browser when storage is available, and ignored quietly when it isn't.
+
+  const THEMES = ['graphite', 'light'];
+  const THEME_KEY = 'cloudterrainview-theme';
+
+  function applyTheme(name) {
+    const theme = THEMES.includes(name) ? name : THEMES[0];
+    document.documentElement.dataset.theme = theme;
+    for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === theme));
+    }
+    return theme;
+  }
+
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch (_) { /* storage blocked */ }
+    applyTheme(saved);
+    for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+      btn.addEventListener('click', () => {
+        const theme = applyTheme(btn.dataset.themeChoice);
+        try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* storage blocked */ }
+      });
+    }
+  }
+
   // ---- Helpers --------------------------------------------------------
 
   function cellEl(tag, text) {
@@ -201,6 +229,7 @@
 
   // ---- Start ----------------------------------------------------------
 
+  initTheme();
   renderRegionOptions();
   $('run').addEventListener('click', run);
   $('clear').addEventListener('click', () => {
