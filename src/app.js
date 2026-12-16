@@ -1,10 +1,10 @@
 // Page wiring: loads AWS ranges, reads the paste box, runs the opt-in
-// reverse DNS, shows results and exports CSV. All the logic lives in the other modules; this file only
+// reverse DNS and Shodan lookups, shows results and exports CSV. All the logic lives in the other modules; this file only
 // moves data between them and the DOM.
 (function (CTV) {
   'use strict';
 
-  const { input, aws, csv, rdns, rdnsPlan } = CTV;
+  const { input, aws, csv, rdns, rdnsPlan, shodan } = CTV;
   const $ = (id) => document.getElementById(id);
 
   const COLUMNS = [
@@ -22,10 +22,19 @@
     { key: 'ptr', label: 'PTR hostname', mono: true },
     { key: 'hostType', label: 'Hostname type' },
   ];
+  const SHODAN_COLUMNS = [
+    { key: 'shodan', label: 'Shodan' },
+    { key: 'ports', label: 'Open ports', mono: true },
+    { key: 'cves', label: 'Known CVEs', mono: true },
+    { key: 'shodanTags', label: 'Shodan tags' },
+    { key: 'shodanHostnames', label: 'Shodan hostnames', mono: true },
+  ];
 
-  // rdns: finished reverse DNS run { planned, results, resolver, stopped }, or null.
+  // lookups: finished lookup run { planned, rdns, shodan, stopped }, or null;
+  //   rdns is { results, resolver } and shodan is { results }, each null if
+  //   that lookup was off.
   // lookup: AbortController of the run in progress, or null.
-  const state = { data: null, rows: [], rdns: null, lookup: null };
+  const state = { data: null, rows: [], lookups: null, lookup: null };
 
   // ---- AWS data -------------------------------------------------------
 
@@ -105,9 +114,9 @@
   // ---- Run ------------------------------------------------------------
 
   function run() {
-    stopReverseDns();
+    stopLookups();
     state.lookup = null; // let any lookup still finishing know it was replaced
-    state.rdns = null;
+    state.lookups = null;
     $('rdns-progress').hidden = true;
     const parsed = input.parse($('ip-input').value);
     renderParseSummary(parsed);
@@ -117,60 +126,101 @@
     }
     state.rows = aws.match(parsed.entries, state.data, selectedGroups());
     renderResults();
-    if ($('rdns-enable').checked) runReverseDns();
+    const wantRdns = $('rdns-enable').checked;
+    const wantShodan = $('shodan-enable').checked;
+    if (wantRdns || wantShodan) runLookups(wantRdns, wantShodan);
   }
 
-  // ---- Reverse DNS (opt-in) -------------------------------------------
+  // ---- Reverse DNS and Shodan (opt-in) -------------------------------
+  // Both look up the same planned addresses, side by side, and one Stop
+  // button ends both.
 
-  async function runReverseDns() {
+  async function runLookups(wantRdns, wantShodan) {
     const planned = rdnsPlan.plan(state.rows);
     const resolver = $('rdns-resolver').value;
     const controller = new AbortController();
     state.lookup = controller;
-    showRdnsStatus(`Reverse DNS: 0 / ${planned.ips.length.toLocaleString()}`, true);
-    const results = await rdns.lookupAll(planned.ips, {
-      resolver,
-      fetch: window.fetch.bind(window),
-      signal: controller.signal,
-      onProgress: (done, total) => showRdnsStatus(`Reverse DNS: ${done.toLocaleString()} / ${total.toLocaleString()}`, true),
-    });
+    const total = planned.ips.length;
+    const done = { rdns: 0, shodan: 0 };
+    const progress = () => {
+      const parts = [];
+      if (wantRdns) parts.push(`Reverse DNS: ${done.rdns.toLocaleString()} / ${total.toLocaleString()}`);
+      if (wantShodan) parts.push(`Shodan: ${done.shodan.toLocaleString()} / ${total.toLocaleString()}`);
+      showLookupStatus(parts.join(' · '), true);
+    };
+    progress();
+    const fetchFn = window.fetch.bind(window);
+    const [rdnsResults, shodanResults] = await Promise.all([
+      wantRdns ? rdns.lookupAll(planned.ips, {
+        resolver, fetch: fetchFn, signal: controller.signal, onProgress: (n) => { done.rdns = n; progress(); },
+      }) : null,
+      wantShodan ? shodan.lookupAll(planned.ips, {
+        fetch: fetchFn, signal: controller.signal, onProgress: (n) => { done.shodan = n; progress(); },
+      }) : null,
+    ]);
     if (state.lookup !== controller) return; // a newer check replaced this one
     state.lookup = null;
-    state.rdns = { planned, results, resolver, stopped: controller.signal.aborted };
-    showRdnsStatus(rdnsSummary(state.rdns), false);
+    state.lookups = {
+      planned,
+      rdns: rdnsResults && { results: rdnsResults, resolver },
+      shodan: shodanResults && { results: shodanResults },
+      stopped: controller.signal.aborted,
+    };
+    showLookupStatus(lookupSummary(state.lookups), false);
     renderResults();
   }
 
-  function stopReverseDns() {
+  function stopLookups() {
     if (state.lookup) state.lookup.abort();
   }
 
-  function showRdnsStatus(text, running) {
+  function showLookupStatus(text, running) {
     $('rdns-status').textContent = text;
     $('rdns-stop').hidden = !running;
     $('rdns-progress').hidden = false;
   }
 
-  function rdnsSummary({ planned, results, resolver, stopped }) {
-    const name = rdns.RESOLVERS.find((r) => r.id === resolver).label;
-    const parts = [`Reverse DNS via ${name}: ${results.size.toLocaleString()} of ${plural(planned.ips.length, 'address', 'addresses')} looked up` +
-      (stopped ? ', stopped early.' : '.')];
+  function failureReasons(results) {
+    return [...new Set([...results.values()].filter((r) => r.detail).map((r) => r.detail))];
+  }
+
+  function lookupSummary({ planned, rdns: r, shodan: sh, stopped }) {
+    const total = plural(planned.ips.length, 'address', 'addresses');
+    const parts = [];
+    if (r) {
+      const name = rdns.RESOLVERS.find((x) => x.id === r.resolver).label;
+      parts.push(`Reverse DNS via ${name}: ${r.results.size.toLocaleString()} of ${total} looked up.`);
+      const reasons = failureReasons(r.results);
+      if (reasons.length) parts.push(`Reverse DNS failures: ${reasons.join(', ')}.`);
+    }
+    if (sh) {
+      parts.push(`Shodan InternetDB: ${sh.results.size.toLocaleString()} of ${total} looked up.`);
+      const reasons = failureReasons(sh.results);
+      if (reasons.length) parts.push(`Shodan failures: ${reasons.join(', ')}.`);
+    }
+    if (stopped) parts.push('Stopped early.');
     const { tooLarge, overCap } = planned.skipped;
     if (tooLarge) parts.push(`${plural(tooLarge, 'block', 'blocks')} larger than ${rdnsPlan.LIMITS.maxBlockSize} addresses not expanded.`);
     if (overCap) parts.push(`${plural(overCap, 'block', 'blocks')} skipped at the ${rdnsPlan.LIMITS.maxLookups.toLocaleString()} lookup limit.`);
-    const reasons = new Set([...results.values()].filter((r) => r.detail).map((r) => r.detail));
-    if (reasons.size) parts.push(`Failures: ${[...reasons].join(', ')}.`);
     return parts.join(' ');
   }
 
   // What the table and CSV show: plain match rows, or one row per
-  // looked-up IP once reverse DNS has run.
+  // looked-up IP once reverse DNS or Shodan has run.
   function view() {
-    if (!state.rdns) return { rows: state.rows, columns: COLUMNS };
-    return {
-      rows: rdnsPlan.expand(state.rows, state.rdns.planned, state.rdns.results),
-      columns: [...COLUMNS, ...RDNS_COLUMNS],
-    };
+    const run_ = state.lookups;
+    if (!run_) return { rows: state.rows, columns: COLUMNS };
+    const lookups = [];
+    const columns = [...COLUMNS, RDNS_COLUMNS[0]]; // the IP column
+    if (run_.rdns) {
+      lookups.push({ results: run_.rdns.results, fields: rdns.fields });
+      columns.push(...RDNS_COLUMNS.slice(1));
+    }
+    if (run_.shodan) {
+      lookups.push({ results: run_.shodan.results, fields: shodan.fields });
+      columns.push(...SHODAN_COLUMNS);
+    }
+    return { rows: rdnsPlan.expand(state.rows, run_.planned, lookups), columns };
   }
 
   function renderParseSummary(parsed) {
@@ -239,7 +289,8 @@
     const parts = [`${matched.size} of ${plural(entries.size, 'entry', 'entries')} in AWS`];
     for (const [name, set] of [...byRegion].sort()) parts.push(`${name}: ${set.size}`);
     const chips = parts.map((text, i) => chipEl(text, i === 0 ? 'total main' : 'total'));
-    if (state.rdns) chips.push(...rdnsChips(rdnsPlan.count(state.rdns.results)));
+    if (state.lookups && state.lookups.rdns) chips.push(...rdnsChips(rdnsPlan.count(state.lookups.rdns.results)));
+    if (state.lookups && state.lookups.shodan) chips.push(...shodanChips(shodan.count(state.lookups.shodan.results)));
     $('totals').replaceChildren(...chips);
   }
 
@@ -251,6 +302,19 @@
     for (const [type, label] of [[TYPES.CUSTOM, 'Custom hostnames'], [TYPES.AWS_SERVICE, 'AWS service hostnames'],
       [TYPES.NO_PTR, 'No PTR'], [TYPES.FAILED, 'Lookups failed']]) {
       if (counts[type]) chips.push(chipEl(`${label}: ${counts[type].toLocaleString()}`, 'total'));
+    }
+    return chips;
+  }
+
+  // Addresses with open ports are always shown (zero is a finding too); the
+  // rest only when present.
+  function shodanChips(counts) {
+    const { STATUS } = shodan;
+    const chips = [chipEl(`Open ports on Shodan: ${counts[STATUS.OPEN_PORTS].toLocaleString()}`, 'total generic')];
+    if (counts.withCves) chips.push(chipEl(`Known CVEs: ${counts.withCves.toLocaleString()}`, 'total generic'));
+    for (const [key, label] of [[STATUS.NO_PORTS, 'No open ports'], [STATUS.NO_DATA, 'Not in Shodan'],
+      [STATUS.FAILED, 'Shodan lookups failed']]) {
+      if (counts[key]) chips.push(chipEl(`${label}: ${counts[key].toLocaleString()}`, 'total'));
     }
     return chips;
   }
@@ -329,9 +393,9 @@
   renderRegionOptions();
   renderResolverOptions();
   $('run').addEventListener('click', run);
-  $('rdns-stop').addEventListener('click', stopReverseDns);
+  $('rdns-stop').addEventListener('click', stopLookups);
   $('clear').addEventListener('click', () => {
-    stopReverseDns();
+    stopLookups();
     state.lookup = null;
     $('ip-input').value = '';
     $('parse-summary').hidden = true;

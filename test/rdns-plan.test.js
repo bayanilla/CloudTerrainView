@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const aws = require('../src/aws');
 const { parse } = require('../src/input');
 const { plan, expand, count } = require('../src/rdns-plan');
+const rdns = require('../src/rdns');
+const shodan = require('../src/shodan');
 const fixture = require('./fixtures/ip-ranges.sample.json');
 
 const data = aws.load(fixture);
@@ -63,7 +65,7 @@ test('expand gives one flat row per IP and labels everything else', () => {
   const results = new Map([
     ['3.80.12.4', { hostname: 'ec2-3-80-12-4.compute-1.amazonaws.com', type: 'Generic EC2 hostname' }],
   ]); // 3.80.12.5 never finished
-  const out = expand(rows, p, results);
+  const out = expand(rows, p, [{ results, fields: rdns.fields }]);
   assert.deepEqual(out.map((r) => [r.input, r.ip, r.ptr, r.hostType]), [
     ['3.80.12.4-3.80.12.5', '3.80.12.4', 'ec2-3-80-12-4.compute-1.amazonaws.com', 'Generic EC2 hostname'],
     ['3.80.12.4-3.80.12.5', '3.80.12.5', '', 'Not looked up: stopped'],
@@ -71,6 +73,31 @@ test('expand gives one flat row per IP and labels everything else', () => {
     ['52.94.0.0/22', '', '', 'Not looked up: more than 256 addresses'],
   ]);
   assert.equal(out[0].region, 'us-east-1'); // AWS columns carried onto each IP row
+});
+
+test('expand merges reverse DNS and Shodan columns on the same IP row', () => {
+  const rows = rowsFor('3.80.12.4-3.80.12.5 8.8.8.8 52.94.0.0/22');
+  const p = plan(rows);
+  const ptr = new Map([['3.80.12.4', { hostname: 'vpn.example.com', type: 'Custom hostname' }]]);
+  const sh = new Map([
+    ['3.80.12.4', shodan.parseReply(200, { ports: [443, 22], vulns: ['CVE-2023-1'], tags: ['cloud'], hostnames: [] })],
+    ['3.80.12.5', shodan.parseReply(404, { detail: 'No information available' })],
+  ]);
+  const out = expand(rows, p, [{ results: ptr, fields: rdns.fields }, { results: sh, fields: shodan.fields }]);
+  assert.deepEqual(out.map((r) => [r.ip, r.ptr, r.hostType, r.shodan, r.ports, r.cves]), [
+    ['3.80.12.4', 'vpn.example.com', 'Custom hostname', 'Open ports', '22 443', 'CVE-2023-1'],
+    ['3.80.12.5', '', 'Not looked up: stopped', 'Not in Shodan', '', ''],
+    ['', '', '', '', '', ''],
+    ['', '', 'Not looked up: more than 256 addresses', 'Not looked up: more than 256 addresses', '', ''],
+  ]);
+});
+
+test('expand with only Shodan adds no reverse DNS columns', () => {
+  const rows = rowsFor('3.80.12.4');
+  const out = expand(rows, plan(rows), [{ results: new Map(), fields: shodan.fields }]);
+  assert.equal(out[0].ip, '3.80.12.4');
+  assert.equal(out[0].shodan, 'Not looked up: stopped');
+  assert.ok(!('ptr' in out[0]));
 });
 
 test('count tallies results by hostname type', () => {
