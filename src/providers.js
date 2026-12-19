@@ -57,11 +57,12 @@
   // westeurope, uksouth, japaneast, uaenorth, brazilsouth, ...
   function azureGroup(r) {
     if (/^(usgov|usdod|usnat|ussec)/.test(r)) return 'usgov';
-    if (/^(east|west|central|northcentral|southcentral|westcentral|south)us/.test(r)) return 'us';
     if (/^(brazil|canada|mexico|chile)/.test(r)) return 'americas';
-    if (/europe|^(uk|france|germany|switzerland|norway|sweden|poland|italy|spain|austria|belgium|denmark|finland|greece)/.test(r)) return 'europe';
+    if (/europe|uk|france|germany|switzerland|norway|sweden|poland|italy|spain|austria|belgium|denmark|finland|greece/.test(r)) return 'europe';
     if (/asia|australia|japan|korea|india|newzealand|indonesia|malaysia|taiwan/.test(r)) return 'apac';
     if (/^(uae|qatar|israel|southafrica|saudi|kuwait)/.test(r)) return 'mea';
+    // eastus, westus3, southeastus5, centraluseuap, eastusstg, usstagee
+    if (/us\d*(euap|stg|slv)?$|^usstage/.test(r)) return 'us';
     return 'global';
   }
 
