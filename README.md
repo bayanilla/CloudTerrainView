@@ -103,7 +103,10 @@ sideways:
 | Custom hostname | A name someone set, usually the client's own domain |
 | No PTR / Lookup failed / Not looked up | No record, a resolver or network error, or skipped (the reason is given) |
 
-Toggles narrow the table and the export together: hide addresses with no cloud match, only known
+Once a lookup has run, the table shows **only addresses with something found** (open ports, CVEs,
+Shodan tags or a hostname), so a /24 where you use two addresses shows two rows, not 256. A line above
+the table says how many empty addresses were hidden; untick the toggle to see them all. Other
+toggles narrow the table and the export together: hide addresses with no cloud match, only known
 exploited CVEs, only Critical and High, only addresses Shodan has a record of, only government
 hostnames. Large results draw 500 rows at a time; **Show more** and **Show all** draw the rest, and
 the export always has every row.

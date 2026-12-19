@@ -20,6 +20,7 @@
 //   RISKY_PORTS, LEVELS
 //   assess(shodanResult, kevCatalog?) -> { level, score, risky, tags, cves, kev }
 //   fields(result, reason, kevCatalog?) -> { exposure, riskyServices, misconfigs, kevCves, kevRansomware }
+//   hasFinding(row)       -> true when a looked-up row turned up anything (see below)
 //   summarize(results, context?, kevCatalog?) -> { levels, services, misconfigs, hosts, kevHosts }
 //
 // Ranking: hosts with a known exploited CVE first, then by level; within a
@@ -142,7 +143,19 @@
     return { levels, services: serviceList, misconfigs: misconfigList, hosts, kevHosts };
   }
 
-  const api = { RISKY_PORTS, LEVELS, ORDER, assess, fields, summarize };
+  // A table row after lookups: true when Shodan or reverse DNS found
+  // anything for its address (open ports, CVEs, tags, a hostname), or when
+  // it is a row that was not expanded into addresses (a skipped block says
+  // why it was skipped). An address with nothing found is noise when
+  // someone pastes a /24 and uses two of its addresses.
+  function hasFinding(row) {
+    if (!row) return false;
+    if (!row.ip) return true;
+    return Boolean(row.ports || row.cves || row.kevCves || row.misconfigs || row.shodanTags
+      || row.ptr || row.shodanHostnames);
+  }
+
+  const api = { RISKY_PORTS, LEVELS, ORDER, assess, fields, hasFinding, summarize };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.CTV = root.CTV || {}).exposure = api;
 })(this);

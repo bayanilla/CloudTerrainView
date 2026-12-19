@@ -4,6 +4,7 @@ Notable changes for analysts.
 
 ## Unreleased
 
+- **Less noise.** After a lookup, the results show only addresses where something was found, and say how many empty ones were hidden. A toggle shows them all again.
 - **Exposure visibility.** With Shodan on, each host gets an exposure level (Critical, High,
   Medium, None seen) from its open services, CVEs, Shodan tags and misconfigurations. A new Exposure
   summary counts hosts by level, lists misconfigurations and risky services (RDP, SMB, Telnet,
