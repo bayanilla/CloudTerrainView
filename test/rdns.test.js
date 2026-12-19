@@ -38,9 +38,17 @@ test('classify spots AWS default EC2 hostnames in every in-scope region', () => 
   ]) assert.equal(rdns.classify(name), TYPES.GENERIC_EC2, name);
 });
 
-test('classify separates other AWS names, custom names and empty', () => {
-  assert.equal(rdns.classify('server-13-32-1-1.iad89.r.cloudfront.net'), TYPES.AWS_SERVICE);
-  assert.equal(rdns.classify('s3-1-w.amazonaws.com'), TYPES.AWS_SERVICE);
+test('classify spots Google Cloud default names', () => {
+  assert.equal(rdns.classify('4.3.2.1.bc.googleusercontent.com'), TYPES.GENERIC_GCE);
+  assert.equal(rdns.classify('x.4.3.2.1.bc.googleusercontent.com'), TYPES.PROVIDER);
+});
+
+test('classify separates other provider names, custom names and empty', () => {
+  assert.equal(rdns.classify('server-13-32-1-1.iad89.r.cloudfront.net'), TYPES.PROVIDER);
+  assert.equal(rdns.classify('s3-1-w.amazonaws.com'), TYPES.PROVIDER);
+  assert.equal(rdns.classify('myapp.eastus.cloudapp.azure.com'), TYPES.PROVIDER);
+  assert.equal(rdns.classify('portal.usgovcloudapp.net'), TYPES.PROVIDER);
+  assert.equal(rdns.classify('mail.agency.gov'), TYPES.CUSTOM);
   assert.equal(rdns.classify('vpn.example.com'), TYPES.CUSTOM);
   assert.equal(rdns.classify('ec2-3-80-12-4.compute-1.amazonaws.com.evil.example'), TYPES.CUSTOM);
   assert.equal(rdns.classify(''), TYPES.NO_PTR);

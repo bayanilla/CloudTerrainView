@@ -8,7 +8,7 @@
 //
 // Interface:
 //   URL, API_URL, STATUS
-//   parseReply(status, json)    -> InternetDB reply -> { status, ports, hostnames, tags, vulns, org, lastSeen, detail? }
+//   parseReply(status, json)    -> InternetDB reply -> { status, ports, hostnames, tags, vulns, org, lastSeen, services, detail? }
 //   parseApiReply(status, json) -> Shodan API host reply -> the same shape
 //   lookupAll(ips, opts)        -> Promise<Map ip -> result>; opts.apiKey picks the API
 //   fields(result, reason)      -> { shodan, ports, cves, shodanTags, shodanHostnames, shodanOrg, shodanLastSeen }
@@ -30,7 +30,7 @@
     FAILED: 'Lookup failed',
   };
 
-  const empty = { ports: [], hostnames: [], tags: [], vulns: [], org: '', lastSeen: '' };
+  const empty = { ports: [], hostnames: [], tags: [], vulns: [], org: '', lastSeen: '', services: [] };
   const failed = (detail) => ({ status: STATUS.FAILED, ...empty, detail });
 
   const list = (value, keep) => (Array.isArray(value) ? [...new Set(value.filter(keep))] : []);
@@ -44,10 +44,32 @@
     if (status === 429) return failed('Rate limited (HTTP 429)');
     if (status !== 200) return failed('HTTP ' + status);
     if (!json || typeof json !== 'object' || Array.isArray(json)) return failed('Unreadable reply');
-    return found(json, json.vulns, '', '');
+    return found(json, json.vulns, '', '', []);
   }
 
-  function found(json, vulns, org, lastSeen) {
+  // What the Shodan API saw on each port: page title, server header,
+  // product and the start of the banner, for misconfig.js. InternetDB has
+  // none of this, so its results carry an empty list.
+  function servicesOf(data) {
+    const out = [];
+    for (const b of Array.isArray(data) ? data : []) {
+      if (!b || !isPort(b.port)) continue;
+      const http = b.http && typeof b.http === 'object' ? b.http : {};
+      const ssl = b.ssl && typeof b.ssl === 'object' ? b.ssl : {};
+      const cert = ssl.cert && typeof ssl.cert === 'object' ? ssl.cert : {};
+      out.push({
+        port: b.port,
+        title: isText(http.title) ? http.title.trim().slice(0, 200) : '',
+        server: isText(http.server) ? http.server.trim().slice(0, 200) : '',
+        product: isText(b.product) ? b.product.trim() : '',
+        banner: isText(b.data) ? b.data.slice(0, 2000) : '',
+        certExpired: cert.expired === true,
+      });
+    }
+    return out;
+  }
+
+  function found(json, vulns, org, lastSeen, services) {
     const result = {
       ports: list(json.ports, isPort).sort((a, b) => a - b),
       hostnames: list(json.hostnames, isText),
@@ -55,6 +77,7 @@
       vulns: list(vulns, isText).sort(),
       org,
       lastSeen,
+      services,
     };
     return { status: result.ports.length ? STATUS.OPEN_PORTS : STATUS.NO_PORTS, ...result };
   }
@@ -79,7 +102,7 @@
     if (Array.isArray(json.data)) for (const banner of json.data) addVulns(banner && banner.vulns);
     const org = isText(json.org) ? json.org.trim() : '';
     const lastSeen = isText(json.last_update) ? json.last_update.trim().slice(0, 10) : '';
-    return found(json, vulns, org, lastSeen);
+    return found(json, vulns, org, lastSeen, servicesOf(json.data));
   }
 
   async function lookupOne(address, apiKey, fetchFn, timeoutMs, signal) {
@@ -139,7 +162,7 @@
 
   // A row from fields() whose address Shodan has a record of, open ports
   // or not. Rows Shodan hasn't seen, rows that failed or weren't looked
-  // up, and rows outside AWS are all false.
+  // up are all false.
   function inShodan(row) {
     return Boolean(row) && (row.shodan === STATUS.OPEN_PORTS || row.shodan === STATUS.NO_PORTS);
   }

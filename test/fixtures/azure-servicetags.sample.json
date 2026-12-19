@@ -1,0 +1,17 @@
+{
+  "_comment": "Small hand-made sample in the shape of Azure ServiceTags_Public_*.json, for tests only. Not real Azure data.",
+  "changeNumber": 321,
+  "cloud": "Public",
+  "values": [
+    { "name": "AzureCloud", "id": "AzureCloud", "properties": { "changeNumber": 9, "region": "", "regionId": 0, "platform": "Azure", "systemService": "",
+      "addressPrefixes": ["20.42.0.0/17", "40.80.0.0/16", "20.50.0.0/18", "2603:1030:210::/47"] } },
+    { "name": "AzureCloud.eastus", "id": "AzureCloud.eastus", "properties": { "changeNumber": 9, "region": "eastus", "regionId": 32, "platform": "Azure", "systemService": "",
+      "addressPrefixes": ["20.42.0.0/17", "2603:1030:210::/47"] } },
+    { "name": "AzureCloud.westeurope", "id": "AzureCloud.westeurope", "properties": { "changeNumber": 9, "region": "westeurope", "regionId": 18, "platform": "Azure", "systemService": "",
+      "addressPrefixes": ["20.50.0.0/18"] } },
+    { "name": "Storage.EastUS", "id": "Storage.EastUS", "properties": { "changeNumber": 4, "region": "eastus", "regionId": 32, "platform": "Azure", "systemService": "AzureStorage",
+      "addressPrefixes": ["20.42.0.0/17"] } },
+    { "name": "AzureFrontDoor.Frontend", "id": "AzureFrontDoor.Frontend", "properties": { "changeNumber": 4, "region": "", "regionId": 0, "platform": "Azure", "systemService": "AzureFrontDoor",
+      "addressPrefixes": ["40.80.0.0/16"] } }
+  ]
+}

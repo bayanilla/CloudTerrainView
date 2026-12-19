@@ -1,14 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const aws = require('../src/aws');
+const providers = require('../src/providers');
+const ranges = require('../src/ranges');
 const { parse } = require('../src/input');
 const { plan, expand, count } = require('../src/rdns-plan');
 const rdns = require('../src/rdns');
 const shodan = require('../src/shodan');
 const fixture = require('./fixtures/ip-ranges.sample.json');
 
-const data = aws.load(fixture);
-const rowsFor = (text) => aws.match(parse(text).entries, data, ['east', 'west', 'gov']);
+const data = ranges.build([providers.parseAws(fixture)]);
+const rowsFor = (text) => ranges.match(parse(text).entries, data, { groups: ['us', 'usgov'] });
 
 test('plan looks up matched single IPs and never No match rows', () => {
   const rows = rowsFor('3.80.12.4 8.8.8.8 15.200.1.10');
@@ -17,7 +18,7 @@ test('plan looks up matched single IPs and never No match rows', () => {
   assert.deepEqual(p.perRow, [['3.80.12.4'], null, ['15.200.1.10']]);
 });
 
-test('plan expands only the part of a block inside the AWS prefix', () => {
+test('plan expands only the part of a block inside the cloud prefix', () => {
   // 3.79.255.250-3.80.0.5 straddles the start of 3.80.0.0/12
   const p = plan(rowsFor('3.79.255.250-3.80.0.5'));
   assert.deepEqual(p.ips, ['3.80.0.0', '3.80.0.1', '3.80.0.2', '3.80.0.3', '3.80.0.4', '3.80.0.5']);
@@ -105,4 +106,12 @@ test('count tallies results by hostname type', () => {
     ['a', { type: 'Generic EC2 hostname' }], ['b', { type: 'Generic EC2 hostname' }], ['c', { type: 'No PTR' }],
   ]);
   assert.deepEqual(count(results), { 'Generic EC2 hostname': 2, 'No PTR': 1 });
+});
+
+test("scope 'all' also looks up addresses outside the clouds", () => {
+  const rows = rowsFor('3.80.12.4 8.8.8.8 192.0.2.0/30 198.51.100.0/23');
+  const p = plan(rows, undefined, 'all');
+  assert.deepEqual(p.ips, ['3.80.12.4', '8.8.8.8', '192.0.2.0', '192.0.2.1', '192.0.2.2', '192.0.2.3']);
+  assert.match(p.perRow[3], /more than 256 addresses/);
+  assert.deepEqual(plan(rows).ips, ['3.80.12.4']);
 });

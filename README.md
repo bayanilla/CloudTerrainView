@@ -1,95 +1,158 @@
 # CloudTerrainView
 
-Paste in your IP space and see which of it sits inside AWS US East, US West or GovCloud, with the region, border group and AWS service for each hit. Export the results to CSV.
+**Exposure visibility for a client's IP space: where it sits in the cloud, and what is open on it.**
 
-It's passive. The page reads AWS's public [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) and does the matching in your browser. Nothing is sent to your hosts or your AWS accounts. Your addresses stay in the browser unless you turn on reverse DNS or Shodan (below), which send the AWS matches to the public DNS resolver you pick or to Shodan.
+![CloudTerrainView exposure summary: a host with known exploited CVEs and RDP ranked first, a GovCloud host with FTP next, then the rest by level (fabricated sample data)](screenshots/exposure.png)
 
-## Using it
+CloudTerrainView takes the addresses you paste and shows which of them sit in AWS, Azure, Azure
+Government or Google Cloud, by region and service. Turn on Shodan and it adds what is already known
+to be open on each one: risky services, known CVEs, CVEs in CISA's Known Exploited Vulnerabilities
+catalog and misconfigurations like default IIS pages, all ranked into one exposure list. It never
+scans, probes or contacts the hosts you paste.
 
-1. Open `index.html` in a browser (double-click works, no install).
-2. The page tries to pull AWS's current range list. AWS may not allow browsers to fetch it directly (CORS), and some networks block it, so expect to use the fallback: download `ip-ranges.json` from the link on the page and load it with **Load a saved ip-ranges.json**. Either way the date of the list is shown and stamped into the export.
-3. Paste your IPs in the box and press **Check** (or Ctrl/Cmd+Enter).
-4. **Export CSV** saves the table, stamped with the date of the AWS list it was checked against.
+> **Passive by construction.** The page is a single local HTML file. Its Content-Security-Policy
+> lets it talk to Shodan and two DNS-over-HTTPS resolvers only, and only once you turn those
+> lookups on. See [Privacy](#privacy).
 
-The box takes whatever you have: one per line, comma or semicolon separated, a column copied out of a spreadsheet (headers are skipped), single IPs, CIDRs (`10.0.0.0/24`, `2600:1f18::/36`), ranges (`10.0.0.1-10.0.0.50`, spaces optional), and defanged addresses (`10[.]0[.]0[.]1`, `2600[:]1f18[::]1`). IPv6 can be compressed or full, bracketed (`[2600::1]`), carry a zone id (`fe80::1%eth0`, the zone is dropped) or an IPv4 tail (`::ffff:3.80.0.1`). Anything it can't use is listed under the box so nothing disappears silently.
+## Quickstart
 
-IPv6 entries are only checked against AWS's IPv6 prefixes, IPv4 only against IPv4. IPv6 blocks are huge, so the Addresses column shows big CIDR-sized counts as a power of two (`2^96` for a /32).
+1. Download or clone this repository.
+2. Open `index.html` in a browser (double-click works, no install, no server).
+3. Paste your IPs, tick **Look up open ports, risky services and known CVEs on Shodan**, and press
+   **Check** (or Ctrl/Cmd+Enter).
+4. Read the **Exposure** summary, then **Export CSV** for the full table.
 
-## What the results mean
+The cloud range lists and the CISA KEV catalog ship with the page in `data/`, so nothing needs
+downloading first. A GitHub Action refreshes them every week; see [Updating](#updating).
 
-| Match | Meaning |
-|---|---|
-| Inside AWS range | The whole entry falls inside a published AWS prefix |
-| Partly in AWS range | The entry overlaps an AWS prefix but also covers addresses outside it |
-| No match | Not in any AWS prefix for the regions you selected |
+## How it works
 
-"AWS services" leaves out the catch-all `AMAZON` tag unless it's the only one, so prefixes tagged `EC2` stand out.
+1. **Read:** the paste box takes whatever you have and lists anything it can't use, so nothing
+   disappears silently.
+2. **Match:** each entry is matched against every bundled cloud prefix, IPv4 and IPv6, in
+   your browser. A 50,000-address paste reads and matches in well under a second.
+3. **Look up (opt-in):** Shodan answers from data it has already collected, and reverse DNS asks a
+   public resolver for each address's PTR record. Your hosts are never contacted.
+4. **Rank:** every host gets an exposure level from its open services, CVEs, KEV matches,
+   Shodan tags and misconfigurations. Government hosts rank first within each level.
+5. **Export:** one CSV row per looked-up address, with every field in its own column.
 
-## Reverse DNS (optional, off by default)
+[Methods](docs/METHODS.md) explains each step and its limits.
 
-The point is to find AWS resources somebody stood up without a proper domain. Those only answer to AWS's default EC2 name, like `ec2-3-80-12-4.compute-1.amazonaws.com` or `ec2-15-200-1-10.us-gov-west-1.compute.amazonaws.com`.
+## What it reads
 
-Tick **Look up PTR hostnames** before pressing **Check** and pick a resolver (Cloudflare or Google Public DNS). The page asks that resolver for each address's PTR record over DNS-over-HTTPS.
+| Input | Formats | What it adds |
+| --- | --- | --- |
+| Your IP space | One per line, comma or semicolon separated, a spreadsheet column (headers skipped), single IPs, CIDRs (`10.0.0.0/24`, `2600:1f18::/36`), ranges (`10.0.0.1-10.0.0.50`, `10.0.0.1-50`), defanged (`10[.]0[.]0[.]1`), bracketed or zoned IPv6, IPv4-mapped IPv6 | The entries to check |
+| AWS | `ip-ranges.json`, every region including GovCloud, China and local zones | Region, border group and service (EC2, S3, CloudFront, ...) |
+| Azure | Service tags `ServiceTags_Public_*.json` | Region and service tag |
+| Azure Government | Service tags `ServiceTags_AzureGovernment_*.json` | Government regions (US Gov Virginia, DoD East, ...) |
+| Google Cloud | `cloud.json` | Region (scope) |
+| CISA KEV | `known_exploited_vulnerabilities.json` | Which Shodan CVEs attackers are known to use, and which ransomware uses |
+| Shodan (opt-in) | InternetDB without a key, the Shodan API with your key | Open ports, CVEs, tags, hostnames; with a key also the organisation, last seen date, page titles and banners |
+| Reverse DNS (opt-in) | DNS-over-HTTPS via Cloudflare or Google Public DNS | PTR hostnames: default cloud VM names and government hostnames |
 
-- **Who sees what:** the resolver sees every address that's looked up. Your hosts are never contacted (no ping, no port, no HTTP).
-- **What gets looked up:** only addresses inside a matched AWS prefix. "No match" rows never are.
-- **Limits:** blocks of more than 256 addresses (a /24, or a /120 in IPv6) aren't expanded. A check looks up at most 1,024 addresses: a block that would go over is skipped, and smaller ones after it still fit. Each skipped row says why, and the status line counts them. Six lookups run at a time with a 5 second timeout, and **Stop lookups** ends a run early.
-- **Results:** one row per looked-up IP under its entry, with **IP**, **PTR hostname** and **Hostname type** columns, which also go into the CSV:
+All four reference lists are bundled. To use a newer copy, save it from the provider and load it with
+**Load saved lists**; the page works out which provider's file it is.
+
+## Check your IP space
+
+- **Clouds to check** and **Regions to check** narrow the match. Regions are grouped as US, US
+  Government (AWS GovCloud, Azure Government and DoD), Canada & Latin America, Europe, Asia
+  Pacific, Middle East & Africa, and Global.
+- **What to look up** chooses the addresses sent to Shodan and reverse DNS: **in cloud ranges
+  only** (the default) or **every address I pasted**, which covers on-premises and other hosting too.
+- **Government hostnames end in** sets the suffixes that count as government (`.gov, .mil` by
+  default; add `fed.us` or a state's domain). The page remembers your list.
+- **Shodan API key** (optional) switches from InternetDB to the Shodan API, which is needed for
+  misconfiguration checks. The key only goes to `api.shodan.io`, never into the table or export,
+  and is forgotten when you close the page unless you tick **Remember in this browser**.
+
+## Read the results
+
+The **Exposure** summary counts hosts by level, lists misconfigurations and risky services with
+how many hosts have each, and ranks the most exposed hosts. **Show all** lists every host with
+something open.
+
+| Level | Meaning |
+| --- | --- |
+| Critical | A CVE in CISA's KEV catalog (always ranked first), or remote access, file sharing, databases or cluster control open to the internet (RDP, SMB, Telnet, VNC, WinRM, Redis, MongoDB, Docker API, Kubelet, ...), an exposed admin panel such as phpMyAdmin, a data store answering without a login, or a Shodan tag of `compromised`, `malware` or `c2` |
+| High | Known CVEs, other risky services (FTP, LDAP, SNMP, IPMI, PPTP, Kubernetes API, ...), an end-of-life product, or a misconfiguration such as a default IIS, Apache or nginx page or an open directory listing |
+| Medium | Other open ports, including SSH, web and VPN gateways |
+| None seen | Shodan has no open ports for the address, or no record of it |
+
+Within a level, **government hosts come first**: addresses in AWS GovCloud or Azure Government,
+and addresses with a government hostname. The chips count them, and their rows carry an accent bar.
+
+The results table packs related fields into each cell, so it fits the page without scrolling
+sideways:
+
+| Column | Shows |
+| --- | --- |
+| Address | The looked-up IP, and the entry it came from |
+| Cloud | AWS, Azure, Azure Government or Google Cloud, the matched prefix, and "Partly in this range" when the entry spills outside it |
+| Region and services | Region code and name, border group (AWS local zones), cloud services |
+| Hostnames | PTR hostname and its type, Shodan hostnames, government hostnames |
+| Exposure | Level, findings (KEV CVEs, misconfigurations, risky services), ports, CVEs, tags; with a key also organisation and last seen |
 
 | Hostname type | Meaning |
-|---|---|
-| Generic EC2 hostname | AWS's default `ec2-…compute…amazonaws.com` name. This is the headline finding, highlighted in the table and counted in its own chip |
-| AWS service hostname | Another AWS-owned name (CloudFront, S3, other `amazonaws.com`) |
+| --- | --- |
+| Generic EC2 hostname | AWS's default `ec2-…compute…amazonaws.com` name: often a resource stood up without a proper domain |
+| Generic Google Cloud hostname | Google's default `…bc.googleusercontent.com` name |
+| Cloud provider hostname | Another provider-owned name (CloudFront, S3, `cloudapp.azure.com`, App Service, ...) |
 | Custom hostname | A name someone set, usually the client's own domain |
-| No PTR | The resolver says there's no PTR record |
-| Lookup failed | Timeout, resolver error or network error. The status line gives the reasons |
-| Not looked up: … | Skipped (more than 256 addresses, over the lookup limit, or stopped) |
+| No PTR / Lookup failed / Not looked up | No record, a resolver or network error, or skipped (the reason is given) |
 
-## Shodan (optional, off by default)
+Toggles narrow the table and the export together: hide addresses with no cloud match, only known
+exploited CVEs, only Critical and High, only addresses Shodan has a record of, only government
+hostnames. Large results draw 500 rows at a time; **Show more** and **Show all** draw the rest, and
+the export always has every row.
 
-Tick **Look up open ports and known CVEs on Shodan** before pressing **Check**.
+## What the export holds
 
-- **Without a key** the page asks Shodan's free [InternetDB](https://internetdb.shodan.io) about each address. Two lookups run at a time with an 8 second timeout.
-- **With your own Shodan API key** (paste it in **Shodan API key**) it uses the Shodan API's host lookup instead, which adds the organisation and when Shodan last saw the host. Lookups run one a second, Shodan's usual API rate limit, so 300 addresses take about five minutes. A rejected key (HTTP 401 or 403) stops the run and says so.
-- **The key** only goes to `api.shodan.io`, never into the table or the export. It's forgotten when you close the page unless you tick **Remember in this browser**, which keeps it in this browser's local storage until you untick it.
+`cloudterrainview-<date>-<time>.csv`, UTF-8 with a byte-order mark so Excel opens it cleanly, and
+formula-safe. One row per looked-up address (one per entry before lookups run), with these columns
+as they apply: entry, address count, match, cloud, cloud prefix, region, region code, border group,
+cloud services, IP, PTR hostname, hostname type, exposure, findings, misconfigurations, known
+exploited CVEs (CISA KEV), KEV used by ransomware, Shodan status, open ports, known CVEs, Shodan
+tags, Shodan hostnames, Shodan org and last seen (with a key), government hostnames, and the
+publication date of the range list each row was matched against.
 
-- **Who sees what:** Shodan sees every address that's looked up. It answers from data it already collected, so your hosts are never contacted.
-- **What gets looked up and limits:** the same addresses as reverse DNS (only AWS matches, blocks up to 256 addresses, at most 1,024 per check). **Stop lookups** ends both.
-- **Terms:** Shodan offers InternetDB free for non-commercial use: fine inside a company, not for building a paid product. With a key, your Shodan plan's terms apply.
-- **Results:** one row per looked-up IP (shared with reverse DNS when both are on), with these columns, which also go into the CSV:
+## Privacy
 
-| Column | Meaning |
-|---|---|
-| Shodan | `Open ports`, `No open ports`, `Not in Shodan` (InternetDB has no record), `Lookup failed: …` or `Not looked up: …` |
-| Open ports | Ports Shodan has seen open, space separated |
-| Known CVEs | CVEs Shodan associates with the host. Shodan lists both verified and unverified ones, so treat them as leads |
-| Shodan tags | Shodan's labels, like `cloud`, `vpn` or `self-signed` |
-| Shodan hostnames | Names Shodan has seen for the address (reverse DNS and certificates) |
-| Shodan org | With a key only: the organisation Shodan lists for the address |
-| Shodan last seen | With a key only: the date Shodan last updated the host |
+| Topic | What to expect |
+| --- | --- |
+| Target contact | Never scans, probes or connects to anything you paste. Shodan and the resolver answer from data they already hold. |
+| Outbound connections | None until you turn a lookup on. Then only `internetdb.shodan.io` or `api.shodan.io`, and `cloudflare-dns.com` or `dns.google`. The Content-Security-Policy in `index.html` makes the browser refuse anything else, so even a bug can't reach your hosts. |
+| What leaves the browser | With Shodan or reverse DNS on, the addresses being looked up go to that service. Nothing else. |
+| Reference data | Bundled in `data/`, never downloaded by the page. |
+| API key | Held in the page only, or in this browser's local storage if you tick Remember. Never written into the export. |
+| Terms | InternetDB is free for non-commercial use: fine inside a company, not for a paid product. With a key, your Shodan plan's terms apply. |
 
-The totals add chips for addresses with open ports (always shown) and with known CVEs. Once Shodan has run, **Only show addresses Shodan has a record of** narrows the table and the CSV export to addresses Shodan returned data for (with or without open ports), dropping ones that are not in Shodan, failed, weren't looked up or aren't in AWS. The chips still count everything. InternetDB is refreshed weekly, so it can lag behind what's live.
+Every numeric bound is listed in [Configured limits](docs/LIMITS.md).
 
-## Passive by construction
+## Updating
 
-The page carries a Content-Security-Policy that only lets it connect to `ip-ranges.amazonaws.com`, `cloudflare-dns.com`, `dns.google`, `internetdb.shodan.io` and `api.shodan.io`, and blocks images, frames and plugins. So even a bug can't make it reach the client's hosts: the browser refuses.
+The bundled lists in `data/` are refreshed every Monday by
+[`.github/workflows/update-ranges.yml`](.github/workflows/update-ranges.yml), which commits only
+when something changed; run it from the Actions tab any time. To refresh by hand:
 
-## Development
-
-No build step. The logic is plain JavaScript in `src/`, one module per job:
-
-- `ip.js`: address and CIDR math for IPv4 and IPv6
-- `input.js`: the forgiving paste parser
-- `aws.js`: loading and matching AWS ranges
-- `csv.js`: CSV export (formula-safe for Excel)
-- `lookup.js`: the shared rate-limited lookup runner and fetch-with-timeout (the fetch function is passed in, so tests need no network)
-- `rdns.js`: reverse names, PTR hostname classification and DoH reply parsing
-- `shodan.js`: Shodan lookups (InternetDB without a key, the Shodan API with one) and reply parsing
-- `rdns-plan.js`: which matched addresses to look up (lookup cap, 256-address block limit) and flattening reverse DNS and Shodan answers back into rows
-- `app.js`: page wiring only
-
-Run the tests with Node 18 or later:
-
+```sh
+node scripts/update-ranges.js                       # download every list
+node scripts/update-ranges.js --aws ip-ranges.json  # or use saved files: --azure, --azure-gov, --gcp, --kev
 ```
-npm test
-```
+
+A list that can't be downloaded keeps its previous copy. The page warns when a bundled list is more
+than 30 days old, and when a cloud's list is missing.
+
+## Documentation
+
+| Doc | Covers |
+| --- | --- |
+| [Methods](docs/METHODS.md) | Matching, exposure levels, KEV, misconfiguration rules, government priority, what the tool cannot establish |
+| [Configured limits](docs/LIMITS.md) | Every numeric bound in one table |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Lookups that fail, missing clouds, stale lists |
+| [Development](DEVELOPMENT.md) | Code layout, tests, refreshing the data |
+| [Changelog](CHANGELOG.md) | Notable changes |
+
+Screenshots in this README use fabricated Shodan and DNS answers.

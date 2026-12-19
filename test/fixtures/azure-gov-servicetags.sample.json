@@ -1,0 +1,11 @@
+{
+  "_comment": "Small hand-made sample in the shape of Azure ServiceTags_AzureGovernment_*.json, for tests only. Not real Azure data.",
+  "changeNumber": 77,
+  "cloud": "AzureGovernment",
+  "values": [
+    { "name": "AzureCloud.usgovvirginia", "id": "AzureCloud.usgovvirginia", "properties": { "changeNumber": 3, "region": "usgovvirginia", "regionId": 60, "platform": "Azure", "systemService": "",
+      "addressPrefixes": ["52.127.0.0/21"] } },
+    { "name": "AzureCloud.usdodeast", "id": "AzureCloud.usdodeast", "properties": { "changeNumber": 3, "region": "usdodeast", "regionId": 61, "platform": "Azure", "systemService": "",
+      "addressPrefixes": ["52.126.0.0/22"] } }
+  ]
+}
