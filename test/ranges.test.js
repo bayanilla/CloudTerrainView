@@ -74,6 +74,13 @@ test('regions fall into geographic groups, government apart', () => {
   assert.equal(g('azure', 'southeastasia'), 'apac');
   assert.equal(g('azure', 'uaenorth'), 'mea');
   assert.equal(g('azure', 'brazilsouth'), 'americas');
+  assert.equal(g('azure', 'southeastus5'), 'us');
+  assert.equal(g('azure', 'northeastus5'), 'us');
+  assert.equal(g('azure', 'usstagee'), 'us');
+  assert.equal(g('azure', 'southfrance'), 'europe');
+  assert.equal(g('azure', 'centralfrance'), 'europe');
+  assert.equal(g('azure', 'australiacentral'), 'apac');
+  assert.equal(g('azure', 'global'), 'global');
   assert.equal(g('gcp', 'us-east4'), 'us');
   assert.equal(g('gcp', 'northamerica-northeast1'), 'americas');
   assert.equal(g('gcp', 'europe-west2'), 'europe');
