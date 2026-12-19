@@ -301,6 +301,7 @@
   function filtered(v = view()) {
     const ran = state.lookups || {};
     const tests = [];
+    if ((ran.rdns || ran.shodan) && $('found-only').checked) tests.push(exposure.hasFinding);
     if ($('hide-unmatched').checked) tests.push((r) => r.inCloud);
     if (ran.shodan && $('shodan-only').checked) tests.push(shodan.inShodan);
     if (ran.shodan && $('serious-only').checked) tests.push((r) => SERIOUS.has(r.exposure));
@@ -432,6 +433,12 @@
     $('shodan-only-toggle').hidden = !ran.shodan;
     $('serious-only-toggle').hidden = !ran.shodan;
     $('kev-only-toggle').hidden = !ran.shodan;
+    $('found-only-toggle').hidden = !(ran.rdns || ran.shodan);
+    const empty = (ran.rdns || ran.shodan) ? v.rows.filter((r) => !exposure.hasFinding(r)).length : 0;
+    $('hidden-note').hidden = !(empty && $('found-only').checked);
+    $('hidden-note').textContent = empty
+      ? `Showing addresses where something was found. ${plural(empty, 'address', 'addresses')} with nothing in Shodan or reverse DNS ${empty === 1 ? 'is' : 'are'} hidden; untick "Only addresses with something found" to see ${empty === 1 ? 'it' : 'them'}.`
+      : '';
     $('gov-only-toggle').hidden = !(ran.rdns || ran.shodan);
 
     const columns = displayColumns();
@@ -691,7 +698,7 @@
     $('results').hidden = true;
   });
   $('export').addEventListener('click', exportCsv);
-  for (const id of ['hide-unmatched', 'shodan-only', 'serious-only', 'kev-only', 'gov-only']) {
+  for (const id of ['found-only', 'hide-unmatched', 'shodan-only', 'serious-only', 'kev-only', 'gov-only']) {
     $(id).addEventListener('change', () => { state.shown = PAGE; renderResults(); });
   }
   $('show-more').addEventListener('click', () => { state.shown += PAGE * 4; renderResults(); });

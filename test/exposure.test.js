@@ -163,3 +163,12 @@ test('government hosts rank first within their level', () => {
   const s = exposure.summarize(results, (ip) => ({ priority: ip === '192.0.2.2' }));
   assert.deepEqual(s.hosts.map((h) => h.ip), ['192.0.2.3', '192.0.2.2', '192.0.2.1']);
 });
+
+test('hasFinding keeps addresses with anything found and drops empty ones', () => {
+  assert.equal(exposure.hasFinding({ ip: '192.0.2.1', ports: '443' }), true);
+  assert.equal(exposure.hasFinding({ ip: '192.0.2.2', ptr: 'mail.agency.gov' }), true);
+  assert.equal(exposure.hasFinding({ ip: '192.0.2.3', shodanTags: 'cloud' }), true);
+  assert.equal(exposure.hasFinding({ ip: '192.0.2.4', ports: '', ptr: '', shodan: 'Not in Shodan', hostType: 'No PTR' }), false);
+  assert.equal(exposure.hasFinding({ ip: '', hostType: 'Not looked up: more than 256 addresses' }), true);
+  assert.equal(exposure.hasFinding(null), false);
+});
