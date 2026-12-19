@@ -24,7 +24,8 @@
 
   const TYPES = {
     GENERIC_EC2: 'Generic EC2 hostname',
-    AWS_SERVICE: 'AWS service hostname',
+    GENERIC_GCE: 'Generic Google Cloud hostname',
+    PROVIDER: 'Cloud provider hostname',
     CUSTOM: 'Custom hostname',
     NO_PTR: 'No PTR',
     FAILED: 'Lookup failed',
@@ -34,9 +35,18 @@
   // us-east-1, ec2-...<region>.compute.amazonaws.com everywhere else,
   // GovCloud (us-gov-west-1) included.
   const GENERIC_EC2 = /^ec2-\d{1,3}(?:-\d{1,3}){3}\.(?:compute-1|[a-z]{2}(?:-gov)?-[a-z]+-\d+\.compute)\.amazonaws\.com(?:\.cn)?$/;
-  // Other AWS-owned names (CloudFront, S3, ELB, Global Accelerator): AWS's
-  // name, not the client's, but not an EC2 default either.
-  const AWS_OWNED = /(?:^|\.)(?:amazonaws\.com(?:\.cn)?|cloudfront\.net|awsglobalaccelerator\.com)$/;
+  // Google Compute Engine's default name for an external address:
+  // 4.3.2.1.bc.googleusercontent.com for 1.2.3.4.
+  const GENERIC_GCE = /^\d{1,3}(?:\.\d{1,3}){3}\.bc\.googleusercontent\.com$/;
+  // Other provider-owned names (CloudFront, S3, ELB, Global Accelerator,
+  // Azure cloudapp and App Service names, Google's): the provider's domain,
+  // not the client's, but not a VM default either.
+  const PROVIDER_OWNED = new RegExp('(?:^|\\.)(?:' + [
+    'amazonaws\\.com(?:\\.cn)?', 'cloudfront\\.net', 'awsglobalaccelerator\\.com',
+    'cloudapp\\.azure\\.com', 'cloudapp\\.net', 'azurewebsites\\.net', 'trafficmanager\\.net', 'azureedge\\.net',
+    'cloudapp\\.usgovcloudapi\\.net', 'usgovcloudapp\\.net', 'azurewebsites\\.us',
+    'googleusercontent\\.com', '1e100\\.net',
+  ].join('|') + ')$');
 
   const RCODES = { 1: 'FORMERR', 2: 'SERVFAIL', 4: 'NOTIMP', 5: 'REFUSED' };
   const PTR = 12;
@@ -60,17 +70,18 @@
     const name = normaliseHostname(hostname);
     if (!name) return TYPES.NO_PTR;
     if (GENERIC_EC2.test(name)) return TYPES.GENERIC_EC2;
-    if (AWS_OWNED.test(name)) return TYPES.AWS_SERVICE;
+    if (GENERIC_GCE.test(name)) return TYPES.GENERIC_GCE;
+    if (PROVIDER_OWNED.test(name)) return TYPES.PROVIDER;
     return TYPES.CUSTOM;
   }
 
   // ---- Resolver replies -----------------------------------------------
 
   const failed = (detail) => ({ hostname: '', type: TYPES.FAILED, detail });
-  const RANK = [TYPES.GENERIC_EC2, TYPES.AWS_SERVICE, TYPES.CUSTOM];
+  const RANK = [TYPES.GENERIC_EC2, TYPES.GENERIC_GCE, TYPES.PROVIDER, TYPES.CUSTOM];
 
   // DoH JSON reply -> result. Several PTRs are joined with spaces and the
-  // most telling type wins (a generic EC2 name is the headline finding).
+  // most telling type wins (a generic VM name is the headline finding).
   function parseAnswer(json) {
     if (!json || typeof json.Status !== 'number') return failed('Unreadable reply');
     if (json.Status === 3) return { hostname: '', type: TYPES.NO_PTR }; // NXDOMAIN
@@ -111,7 +122,7 @@
   // reported as failures.
   function lookupAll(ips, options) {
     const {
-      resolver = RESOLVERS[0].id, fetch: fetchFn, concurrency = 6, timeoutMs = 5000, signal, onProgress,
+      resolver = RESOLVERS[0].id, fetch: fetchFn, concurrency = 8, timeoutMs = 5000, signal, onProgress,
     } = options || {};
     let chosen;
     try { chosen = resolverById(resolver); } catch (err) { return Promise.reject(err); }

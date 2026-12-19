@@ -22,6 +22,9 @@
   --ok: #7cc48a;
   --error: #e5534b;
   --row-dim: #73746f;
+  --warn: #d9a441;
+  --crit: #c4413a;
+  --high: #d9a441;
   --r: 4px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: dark;
@@ -48,10 +51,14 @@
   --ok: #1f7a3d;
   --error: #b42318;
   --row-dim: #8e8f8b;
+  --warn: #a86b00;
+  --crit: #b42318;
+  --high: #c98a1a;
   color-scheme: light;
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html { background: var(--bg); }
 body {
@@ -342,9 +349,10 @@ th, td {
   text-align: left;
   padding: 5px 10px;
   border-bottom: 1px solid var(--line);
-  white-space: nowrap;
+  vertical-align: top;
 }
 th {
+  white-space: nowrap;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -356,8 +364,6 @@ th {
 }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--hover); }
-td:first-child, td:nth-child(4) { font-family: var(--mono); font-size: 12.5px; }
-th:nth-child(2), td:nth-child(2) { text-align: right; }
 tr.unmatched td { color: var(--row-dim); }
 
 .foot { color: var(--muted); font-size: 12.5px; padding-top: 4px; padding-bottom: 32px; }
@@ -408,3 +414,65 @@ tr.unmatched td { color: var(--row-dim); }
 .total.generic { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 tr.generic td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 tr.generic td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+.status.warn { color: var(--fg); }
+.status.warn::before { background: var(--warn); }
+
+/* ---- Range lists -------------------------------------------------------- */
+
+.lists-wrap { max-height: none; margin-bottom: 10px; }
+table.lists td:nth-child(2), table.lists th:nth-child(2) { text-align: right; }
+
+/* Text fields in the lookup options */
+.rdns-options input.text {
+  font: 13px/1.4 var(--mono);
+  width: 16rem; max-width: 100%;
+  padding: 4px 8px;
+  margin-left: 6px;
+  border: 1px solid var(--ctl-line);
+  border-radius: var(--r);
+  background: var(--ctl);
+  color: var(--fg);
+}
+.rdns-options input.text:focus { outline: none; border-color: var(--accent); }
+
+/* ---- Results: stacked cells, so the table fits without sideways scroll ---- */
+
+.results-table { table-layout: auto; }
+.results-table td { overflow-wrap: anywhere; word-break: normal; }
+.results-table td:first-child { min-width: 9rem; }
+td .main { color: var(--fg); }
+td .sub { color: var(--muted); font-size: 12px; line-height: 1.4; }
+tr.unmatched td .main { color: var(--row-dim); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+td .sub.mono { font-size: 11.5px; }
+td .sub.gov { color: var(--accent); font-weight: 600; }
+tr.gov td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+.toggles { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.toggles .toggle + .toggle { margin-left: 0; }
+
+.more-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+.more-rows[hidden] { display: none; }
+button.small { padding: 3px 10px; font-size: 12.5px; }
+
+/* ---- Exposure ----------------------------------------------------------- */
+
+.exposure { margin: 4px 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--head); }
+.exposure[hidden] { display: none; }
+.exposure h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.exposure h4 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.exposure .table-wrap { max-height: 40vh; }
+.exposure .table-wrap[hidden] { display: none; }
+.exposure button.small { margin-top: 8px; }
+.exposure td:nth-child(4), .exposure th:nth-child(4) { text-align: right; }
+
+.badge { display: inline-block; padding: 0 6px; border-radius: min(3px, var(--r)); font-weight: 600; font-size: 12px; }
+.badge.level-critical, .total.level-critical { color: #fff; background: var(--crit); border-color: var(--crit); }
+.badge.level-high, .total.level-high { color: var(--accent-text); background: var(--high); border-color: var(--high); }
+.badge.level-medium, .total.level-medium { color: var(--fg); background: var(--seg); border-color: var(--ctl-line-hi); }
+.badge.level-none-seen { color: var(--muted); font-weight: 400; padding: 0; }
+tr.serious td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+tr.kev td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+tr.kev td { background: color-mix(in srgb, var(--crit) 7%, transparent); }
+td .nowrap { white-space: nowrap; overflow-wrap: normal; }

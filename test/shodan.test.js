@@ -15,14 +15,14 @@ test('parseReply reads ports, CVEs, tags and hostnames', () => {
   });
   assert.deepEqual(r, {
     status: STATUS.OPEN_PORTS, ports: [22, 443, 8080], hostnames: ['ec2-3-80-12-4.compute-1.amazonaws.com'],
-    tags: ['cloud'], vulns: ['CVE-2023-1', 'CVE-2024-2'], org: '', lastSeen: '',
+    tags: ['cloud'], vulns: ['CVE-2023-1', 'CVE-2024-2'], org: '', lastSeen: '', services: [],
   });
 });
 
 test('parseReply: a known address with no ports, and an unknown one', () => {
   assert.equal(shodan.parseReply(200, { ports: [], vulns: [] }).status, STATUS.NO_PORTS);
   assert.deepEqual(shodan.parseReply(404, { detail: 'No information available' }),
-    { status: STATUS.NO_DATA, ports: [], hostnames: [], tags: [], vulns: [], org: '', lastSeen: '' });
+    { status: STATUS.NO_DATA, ports: [], hostnames: [], tags: [], vulns: [], org: '', lastSeen: '', services: [] });
 });
 
 test('parseReply: errors, rate limits and junk are failures with a reason', () => {
@@ -115,11 +115,16 @@ test('parseApiReply reads the host, org and last seen date', () => {
   const r = shodan.parseApiReply(200, {
     ip_str: '3.80.12.4', ports: [443, 22], hostnames: ['a.example'], tags: ['cloud'], org: 'Amazon Technologies Inc.',
     last_update: '2026-12-10T04:12:33.123456', vulns: ['CVE-2024-2'],
-    data: [{ port: 22, vulns: { 'CVE-2023-1': { verified: false } } }, { port: 443 }],
+    data: [{ port: 22, vulns: { 'CVE-2023-1': { verified: false } }, product: 'OpenSSH', data: 'SSH-2.0-OpenSSH_8.9' },
+      { port: 443, http: { title: 'IIS Windows Server', server: 'Microsoft-IIS/10.0' }, ssl: { cert: { expired: true } } }],
   });
   assert.deepEqual(r, {
     status: STATUS.OPEN_PORTS, ports: [22, 443], hostnames: ['a.example'], tags: ['cloud'],
     vulns: ['CVE-2023-1', 'CVE-2024-2'], org: 'Amazon Technologies Inc.', lastSeen: '2026-12-10',
+    services: [
+      { port: 22, title: '', server: '', product: 'OpenSSH', banner: 'SSH-2.0-OpenSSH_8.9', certExpired: false },
+      { port: 443, title: 'IIS Windows Server', server: 'Microsoft-IIS/10.0', product: '', banner: '', certExpired: true },
+    ],
   });
   assert.equal(shodan.fields(r, '').shodanOrg, 'Amazon Technologies Inc.');
 });

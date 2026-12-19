@@ -21,9 +21,9 @@ test('empty values become empty cells', () => {
 });
 
 test('big IPv6 address counts export as readable text', () => {
-  const aws = require('../src/aws');
+  const ranges = require('../src/ranges');
   const { parse } = require('../src/input');
-  const rows = aws.match(parse('2600::/64 2600::1-2600::ffff:ffff:ffff:ffff:ffff').entries, aws.load({ prefixes: [] }), []);
+  const rows = ranges.match(parse('2600::/64 2600::1-2600::ffff:ffff:ffff:ffff:ffff').entries, ranges.build([]));
   const cols = [{ key: 'input', label: 'Entry' }, { key: 'addresses', label: 'Addresses' }];
   assert.equal(toCsv(rows, cols), 'Entry,Addresses\r\n2600::/64,2^64\r\n2600::1-2600::ffff:ffff:ffff:ffff:ffff,1208925819614629174706175\r\n');
 });

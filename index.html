@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Passive by construction: the browser refuses any request except AWS's
-       range list, the two DNS-over-HTTPS resolvers and Shodan (InternetDB and API), and
-       loads no images, frames or plugins. Keep this list in step with aws.js,
-       rdns.js and shodan.js. -->
-  <meta http-equiv="Content-Security-Policy" content="connect-src https://ip-ranges.amazonaws.com https://cloudflare-dns.com https://dns.google https://internetdb.shodan.io https://api.shodan.io; img-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <!-- Passive by construction: the browser refuses any request except the two
+       DNS-over-HTTPS resolvers and Shodan (InternetDB and API), and loads no
+       images, frames or plugins. The cloud range lists are bundled (data/ranges.js)
+       or loaded from a file, never fetched. Keep this list in step with rdns.js
+       and shodan.js. -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src https://cloudflare-dns.com https://dns.google https://internetdb.shodan.io https://api.shodan.io; img-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>CloudTerrainView</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="bar">
-    <h1 class="brand"><b>CloudTerrainView</b> <span class="view">AWS range check</span></h1>
+    <h1 class="brand"><b>CloudTerrainView</b> <span class="view">Exposure visibility</span></h1>
     <div class="seg theme-switch" role="group" aria-label="Theme">
       <button type="button" data-theme-choice="graphite" aria-pressed="true">Graphite</button>
       <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
@@ -21,59 +22,87 @@
   </header>
 
   <main>
-    <p class="lede">See which of your IP space sits in AWS US East, US West and GovCloud.
-      Passive only: this page reads AWS's public range list and never contacts your hosts.
-      Your addresses stay in this browser unless you turn on reverse DNS or Shodan, which send the AWS matches to a public DNS resolver or to Shodan.</p>
+    <p class="lede">See what a client exposes to the internet: which of their addresses sit in AWS, Azure or Google Cloud,
+      and what Shodan has already seen open on them. Passive only: this page never contacts your hosts.
+      Your addresses stay in this browser unless you turn on Shodan or reverse DNS, which send them to Shodan or a public DNS resolver.</p>
 
-    <section class="panel" aria-labelledby="aws-heading">
-      <h2 id="aws-heading">AWS ranges</h2>
-      <p id="aws-status" class="status" role="status">Loading AWS's published ranges…</p>
-      <div id="aws-fallback" class="fallback" hidden>
-        <p>Couldn't download the list automatically. Save
-          <a href="https://ip-ranges.amazonaws.com/ip-ranges.json" target="_blank" rel="noopener">ip-ranges.json</a>
-          from AWS, then load it here:</p>
+    <section class="panel" aria-labelledby="lists-heading">
+      <h2 id="lists-heading">Reference data</h2>
+      <p id="lists-status" class="status" role="status" hidden></p>
+      <div class="table-wrap lists-wrap">
+        <table class="lists">
+          <thead><tr><th>Cloud</th><th>Prefixes</th><th>Published</th><th>Source</th></tr></thead>
+          <tbody id="lists-body"></tbody>
+        </table>
       </div>
+      <p class="hint">The lists ship with the page and load on their own. To use a newer copy, save it from
+        <a href="https://ip-ranges.amazonaws.com/ip-ranges.json" target="_blank" rel="noopener">AWS</a>,
+        <a href="https://www.microsoft.com/en-us/download/details.aspx?id=56519" target="_blank" rel="noopener">Azure</a>,
+        <a href="https://www.microsoft.com/en-us/download/details.aspx?id=57063" target="_blank" rel="noopener">Azure Government</a> or
+        <a href="https://www.gstatic.com/ipranges/cloud.json" target="_blank" rel="noopener">Google Cloud</a>, or CISA's
+        <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener">Known Exploited Vulnerabilities</a>
+        catalog (JSON), and load it here. It replaces the bundled copy until you reload the page.</p>
       <label class="file-button">
-        <input id="aws-file" type="file" accept=".json,application/json">
-        <span>Load a saved ip-ranges.json</span>
+        <input id="list-files" type="file" accept=".json,application/json" multiple>
+        <span>Load saved lists</span>
       </label>
     </section>
 
     <section class="panel" aria-labelledby="input-heading">
       <h2 id="input-heading">Your IP space</h2>
       <label for="ip-input" class="hint">Paste anything: one per line, comma separated, a spreadsheet column,
-        single IPs, CIDRs (10.0.0.0/24) or ranges (10.0.0.1-10.0.0.50).</label>
+        single IPs, CIDRs (10.0.0.0/24) or ranges (10.0.0.1-10.0.0.50). IPv4 and IPv6.</label>
       <textarea id="ip-input" rows="10" spellcheck="false" autocomplete="off"
         placeholder="3.80.12.4&#10;52.94.0.0/22, 15.200.1.10&#10;18.204.0.1 - 18.204.0.40"></textarea>
 
+      <fieldset class="regions">
+        <legend>Clouds to check</legend>
+        <div id="provider-options" class="seg"></div>
+      </fieldset>
       <fieldset class="regions">
         <legend>Regions to check</legend>
         <div id="region-options" class="seg"></div>
       </fieldset>
 
       <fieldset class="rdns-options">
-        <legend>Reverse DNS (optional)</legend>
-        <label><input id="rdns-enable" type="checkbox"> Look up PTR hostnames for addresses that match AWS</label>
-        <label>Resolver <select id="rdns-resolver"></select></label>
-        <p class="hint">Off by default. When on, each matching address is sent to the resolver you pick
-          over DNS-over-HTTPS. Your hosts are never contacted. Up to 1,024 lookups per check;
-          blocks of more than 256 addresses (a /24, or a /120 in IPv6) are listed but not expanded.</p>
-      </fieldset>
-
-      <fieldset class="rdns-options">
-        <legend>Shodan (optional)</legend>
-        <label><input id="shodan-enable" type="checkbox"> Look up open ports and known CVEs on Shodan for addresses that match AWS</label>
+        <legend>Exposure: Shodan (optional)</legend>
+        <label><input id="shodan-enable" type="checkbox"> Look up open ports, risky services and known CVEs on Shodan</label>
+        <p class="hint">CVEs in CISA's Known Exploited Vulnerabilities catalog are flagged and put first. With an API key,
+          the page titles and banners Shodan recorded also flag misconfigurations: default IIS, Apache or nginx pages,
+          open directory listings, exposed admin panels, databases without a login. Government hosts (GovCloud,
+          Azure Government, government hostnames) rank first within each level.</p>
         <div class="key-row">
           <label for="shodan-key">Shodan API key <span class="hint">(optional)</span></label>
           <input id="shodan-key" type="password" autocomplete="off" spellcheck="false" placeholder="Leave empty to use the free InternetDB">
           <label><input id="shodan-remember" type="checkbox"> Remember in this browser</label>
         </div>
-        <p class="hint">Off by default. When on, each matching address is sent to Shodan, which answers from data it already
-          collected: your hosts are never contacted. Same limits as reverse DNS.
+        <p class="hint">Off by default. When on, each address looked up is sent to Shodan, which answers from data it already
+          collected: your hosts are never contacted.
           Without a key it uses Shodan's free InternetDB (non-commercial use: fine internally, not for paid products).
           With your own key it uses the Shodan API, which adds the organisation and when Shodan last saw the host,
           and runs one lookup a second. The key only goes to api.shodan.io and is never put in the export;
           it's kept only until you close the page unless you tick Remember.</p>
+      </fieldset>
+
+      <fieldset class="rdns-options">
+        <legend>Reverse DNS (optional)</legend>
+        <label><input id="rdns-enable" type="checkbox"> Look up PTR hostnames</label>
+        <label>Resolver <select id="rdns-resolver"></select></label>
+        <p class="hint">Off by default. When on, each address looked up is sent to the resolver you pick
+          over DNS-over-HTTPS. Flags default cloud VM names (EC2, Google Cloud) and government hostnames.</p>
+      </fieldset>
+
+      <fieldset class="rdns-options">
+        <legend>What to look up</legend>
+        <label>Addresses <select id="lookup-scope">
+          <option value="cloud">in cloud ranges only</option>
+          <option value="all">every address I pasted</option>
+        </select></label>
+        <label for="gov-suffixes">Government hostnames end in</label>
+        <input id="gov-suffixes" class="text" type="text" spellcheck="false" autocomplete="off" aria-describedby="gov-hint">
+        <p class="hint" id="gov-hint">Up to 4,096 lookups per check; blocks of more than 256 addresses (a /24, or a /120 in IPv6)
+          are listed but not expanded. Government hostnames are matched in reverse DNS and Shodan hostnames;
+          add suffixes such as fed.us or a state's domain, separated by commas.</p>
       </fieldset>
 
       <div class="actions">
@@ -93,29 +122,68 @@
         <span id="rdns-status" role="status"></span>
         <button id="rdns-stop" type="button" class="secondary">Stop lookups</button>
       </div>
-      <label class="toggle"><input id="hide-unmatched" type="checkbox"> Hide addresses with no AWS match</label>
-      <label class="toggle" id="shodan-only-toggle" hidden><input id="shodan-only" type="checkbox"> Only show addresses Shodan has a record of (table and export)</label>
+
+      <div id="exposure" class="exposure" hidden>
+        <h3>Exposure</h3>
+        <div id="exposure-levels" class="totals"></div>
+        <h4>Misconfigurations</h4>
+        <div id="exposure-misconfigs" class="totals"></div>
+        <h4>Risky services</h4>
+        <div id="exposure-services" class="totals"></div>
+        <h4>Most exposed hosts</h4>
+        <p id="exposure-empty" class="hint">Shodan shows nothing open on the addresses looked up.</p>
+        <div class="table-wrap" id="exposure-table">
+          <table>
+            <thead><tr><th>Address</th><th>Exposure</th><th>Findings and ports</th><th>CVEs</th><th>Where</th></tr></thead>
+            <tbody id="exposure-body"></tbody>
+          </table>
+        </div>
+        <button id="exposure-top" type="button" class="secondary small" data-limit="10" hidden></button>
+      </div>
+
+      <div class="toggles">
+        <label class="toggle"><input id="hide-unmatched" type="checkbox"> Hide addresses with no cloud match</label>
+        <label class="toggle" id="kev-only-toggle" hidden><input id="kev-only" type="checkbox"> Only known exploited CVEs (CISA KEV)</label>
+        <label class="toggle" id="serious-only-toggle" hidden><input id="serious-only" type="checkbox"> Only Critical and High exposure</label>
+        <label class="toggle" id="shodan-only-toggle" hidden><input id="shodan-only" type="checkbox"> Only addresses Shodan has a record of</label>
+        <label class="toggle" id="gov-only-toggle" hidden><input id="gov-only" type="checkbox"> Only government hostnames</label>
+      </div>
       <div class="table-wrap">
-        <table>
+        <table class="results-table">
           <thead><tr id="results-head-row"></tr></thead>
           <tbody id="results-body"></tbody>
         </table>
+      </div>
+      <div id="more-rows" class="more-rows" hidden>
+        <span id="more-rows-text"></span>
+        <button id="show-more" type="button" class="secondary small">Show more</button>
+        <button id="show-all" type="button" class="secondary small">Show all</button>
       </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p>AWS range data: <a href="https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html" target="_blank" rel="noopener">AWS IP address ranges</a>.
-      IPv4 and IPv6.</p>
+    <p>Range data: <a href="https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html" target="_blank" rel="noopener">AWS IP address ranges</a>,
+      <a href="https://learn.microsoft.com/azure/virtual-network/service-tags-overview" target="_blank" rel="noopener">Azure service tags</a>,
+      <a href="https://support.google.com/a/answer/10026322" target="_blank" rel="noopener">Google Cloud IP ranges</a>.
+      Exposure data: <a href="https://www.shodan.io" target="_blank" rel="noopener">Shodan</a>,
+      <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener">CISA KEV</a>.</p>
   </footer>
 
+  <script src="data/ranges.js"></script>
+  <script src="data/kev.js"></script>
   <script src="src/ip.js"></script>
   <script src="src/input.js"></script>
-  <script src="src/aws.js"></script>
+  <script src="src/providers.js"></script>
+  <script src="src/ranges.js"></script>
   <script src="src/csv.js"></script>
   <script src="src/lookup.js"></script>
   <script src="src/rdns.js"></script>
   <script src="src/shodan.js"></script>
+  <script src="src/kev.js"></script>
+  <script src="src/misconfig.js"></script>
+  <script src="src/exposure.js"></script>
+  <script src="src/gov.js"></script>
   <script src="src/rdns-plan.js"></script>
   <script src="src/app.js"></script>
 </body>

@@ -1,0 +1,11 @@
+{
+  "_comment": "Small hand-made sample in the shape of Google Cloud cloud.json, for tests only. Not real Google data.",
+  "syncToken": "1766000000000",
+  "creationTime": "2026-12-18T23:15:00.123456",
+  "prefixes": [
+    { "ipv4Prefix": "34.23.0.0/16", "service": "Google Cloud", "scope": "us-east1" },
+    { "ipv4Prefix": "35.199.0.0/18", "service": "Google Cloud", "scope": "us-east4" },
+    { "ipv4Prefix": "34.89.0.0/17", "service": "Google Cloud", "scope": "europe-west2" },
+    { "ipv6Prefix": "2600:1900:4000::/44", "service": "Google Cloud", "scope": "us-east1" }
+  ]
+}
