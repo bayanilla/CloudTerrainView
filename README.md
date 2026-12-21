@@ -2,10 +2,8 @@
 
 **Exposure visibility for a client's IP space: where it sits in the cloud, and what is open on it.**
 
-![CloudTerrainView exposure summary: a host with known exploited CVEs and RDP ranked first, a GovCloud host with FTP next, then the rest by level (fabricated sample data)](screenshots/exposure.png)
-
-CloudTerrainView takes the addresses you paste and shows which of them sit in AWS, Azure, Azure
-Government or Google Cloud, by region and service. Turn on Shodan and it adds what is already known
+CloudTerrainView takes the addresses you paste and shows which of them sit in commercial AWS,
+Azure, Azure Government or Google Cloud, by region and service. Turn on Shodan and it adds what is already known
 to be open on each one: risky services, known CVEs, CVEs in CISA's Known Exploited Vulnerabilities
 catalog and misconfigurations like default IIS pages, all ranked into one exposure list. It never
 scans, probes or contacts the hosts you paste.
@@ -44,7 +42,7 @@ downloading first. A GitHub Action refreshes them every week; see [Updating](#up
 | Input | Formats | What it adds |
 | --- | --- | --- |
 | Your IP space | One per line, comma or semicolon separated, a spreadsheet column (headers skipped), single IPs, CIDRs (`10.0.0.0/24`, `2600:1f18::/36`), ranges (`10.0.0.1-10.0.0.50`, `10.0.0.1-50`), defanged (`10[.]0[.]0[.]1`), bracketed or zoned IPv6, IPv4-mapped IPv6 | The entries to check |
-| AWS | `ip-ranges.json`, every region including GovCloud, China and local zones | Region, border group and service (EC2, S3, CloudFront, ...) |
+| AWS | `ip-ranges.json`, commercial regions and local zones | Region, border group and service (EC2, S3, CloudFront, ...) |
 | Azure | Service tags `ServiceTags_Public_*.json` | Region and service tag |
 | Azure Government | Service tags `ServiceTags_AzureGovernment_*.json` | Government regions (US Gov Virginia, DoD East, ...) |
 | Google Cloud | `cloud.json` | Region (scope) |
@@ -57,9 +55,8 @@ All four reference lists are bundled. To use a newer copy, save it from the prov
 
 ## Check your IP space
 
-- **Clouds to check** and **Regions to check** narrow the match. Regions are grouped as US, US
-  Government (AWS GovCloud, Azure Government and DoD), Canada & Latin America, Europe, Asia
-  Pacific, Middle East & Africa, and Global.
+- **Clouds to check** and **Regions to check** narrow the match by provider and geographic
+  region.
 - **What to look up** chooses the addresses sent to Shodan and reverse DNS: **in cloud ranges
   only** (the default) or **every address I pasted**, which covers on-premises and other hosting too.
 - **Government hostnames end in** sets the suffixes that count as government (`.gov, .mil` by
@@ -81,8 +78,8 @@ something open.
 | Medium | Other open ports, including SSH, web and VPN gateways |
 | None seen | Shodan has no open ports for the address, or no record of it |
 
-Within a level, **government hosts come first**: addresses in AWS GovCloud or Azure Government,
-and addresses with a government hostname. The chips count them, and their rows carry an accent bar.
+Within a level, government-related findings receive priority. The chips count them, and their
+rows carry an accent bar.
 
 The results table packs related fields into each cell, so it fits the page without scrolling
 sideways:
@@ -90,7 +87,7 @@ sideways:
 | Column | Shows |
 | --- | --- |
 | Address | The looked-up IP, and the entry it came from |
-| Cloud | AWS, Azure, Azure Government or Google Cloud, the matched prefix, and "Partly in this range" when the entry spills outside it |
+| Cloud | Commercial AWS, Azure, Azure Government or Google Cloud, the matched prefix, and "Partly in this range" when the entry spills outside it |
 | Region and services | Region code and name, border group (AWS local zones), cloud services |
 | Hostnames | PTR hostname and its type, Shodan hostnames, government hostnames |
 | Exposure | Level, findings (KEV CVEs, misconfigurations, risky services), ports, CVEs, tags; with a key also organisation and last seen |
@@ -157,5 +154,3 @@ than 30 days old, and when a cloud's list is missing.
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Lookups that fail, missing clouds, stale lists |
 | [Development](DEVELOPMENT.md) | Code layout, tests, refreshing the data |
 | [Changelog](CHANGELOG.md) | Notable changes |
-
-Screenshots in this README use fabricated Shodan and DNS answers.
